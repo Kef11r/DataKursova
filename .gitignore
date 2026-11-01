@@ -1,2 +1,16 @@
 # Word lock files
 ~$*
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Згенеровані дані й натреновані моделі
+data/
+artifacts/
+
+# Робочі файли субагентів
+.superpowers/

@@ -14,8 +14,29 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - Архітектура погоджена: специфікація [docs/superpowers/specs/2026-11-01-air-threat-fnn-design.md](docs/superpowers/specs/2026-11-01-air-threat-fnn-design.md), план реалізації [docs/superpowers/plans/2026-11-01-air-threat-fnn-initial.md](docs/superpowers/plans/2026-11-01-air-threat-fnn-initial.md), відкладене — [docs/next-steps.md](docs/next-steps.md). Ухвалені рішення (розд. 2 специфікації) не переобговорювати без запиту користувача.
 - Датасет синтетичний: власний генератор нальотів з параметрами засобів РФ станом на листопад 2026. Числа живуть у `configs/*.yaml` з посиланнями на джерела, а не в коді.
-- Стек: Python 3.13, PyTorch (власна ANFIS), scikit-fuzzy, DuckDB + Parquet. Команди збірки й тестів додати сюди після задачі 1 плану.
+- Стек: Python 3.13, PyTorch (власна ANFIS), scikit-fuzzy, DuckDB + Parquet. Команди — у розділі «Команди».
 - Відкрите питання: чи погодив керівник адаптацію методичних вказівок під тему (див. нижче).
+
+## Команди
+
+Середовище (Windows, Git Bash):
+
+    uv venv --python 3.13 .venv
+    uv pip install --python .venv/Scripts/python.exe -e ".[dev]"
+
+Тести: `.venv/Scripts/python.exe -m pytest -q` (уся збірка до 3 хв); один файл чи тест: `.venv/Scripts/python.exe -m pytest tests/test_metrics.py::test_budget_ratio_zero_truth -q`.
+
+Конвеєр (`--dataset smoke` за замовчуванням, `--dataset full` для експерименту):
+
+    .venv/Scripts/python.exe -m airthreat generate        # data/raw/<dataset>/*.parquet
+    .venv/Scripts/python.exe -m airthreat build-dw        # data/warehouse/<dataset>.duckdb
+    .venv/Scripts/python.exe -m airthreat train [--fast] [--models hier_anfis,heuristic]
+    .venv/Scripts/python.exe -m airthreat evaluate        # reports/<dataset>/metrics.*, figures/
+    .venv/Scripts/python.exe -m airthreat rules           # reports/<dataset>/rules_hier_anfis.md
+    .venv/Scripts/python.exe -m airthreat plot-scenario [--scenario-id N]
+    .venv/Scripts/python.exe -m airthreat run-all --fast  # усе разом, швидка перевірка
+
+Консоль Windows у cp1251: якщо українські літери ламаються, запускати Python з `-X utf8`.
 
 ## Тема проти методичних вказівок
 

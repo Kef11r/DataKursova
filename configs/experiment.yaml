@@ -1,0 +1,50 @@
+# Ознаки, мітки, моделі, навчання і метрики експерименту.
+features:                       # порядок = порядок входів усіх моделей
+  speed_mps:      {transform: log10, clip: [10, 3000]}
+  altitude_m:     {transform: log10, offset: 10, clip: [0, 50000]}
+  climb_rate_mps: {transform: symlog, clip: [-1500, 1500]}
+  rcs_dbsm:       {transform: linear, clip: [-30, 15]}
+  maneuver_dps:   {transform: linear, clip: [0, 10]}
+  track_quality:  {transform: linear, clip: [0, 1]}
+  iff:            {transform: linear, clip: [0, 1]}
+  cpa_km:         {transform: linear, clip: [0, 100]}
+  ttg_min:        {transform: log10, offset: 1, clip: [0, 180]}
+  aspect_deg:     {transform: linear, clip: [0, 180]}
+  obj_value:      {transform: linear, clip: [0, 1]}
+labels:
+  tau0_s: 900
+  level_thresholds: [0.15, 0.35, 0.6]
+candidate:
+  cpa_scale_m: 10000
+  ttg_scale_s: 1800
+  ttg_cap_s: 10800
+training:
+  seed: 7
+  batch_size: 1024
+  max_epochs: 40
+  patience: 5
+  lr_anfis: 0.01
+  lr_mlp: 0.001
+  max_samples_per_target: 40
+models:
+  heuristic: {}
+  mamdani: {}
+  mlp: {hidden: [64, 64]}
+  gbm: {max_iter: 300, learning_rate: 0.1}
+  flat_anfis: {n_rules: 24, fcm_sample: 20000}
+  hier_anfis: {}
+  two_stage:
+    stage1_rules: 16
+    stage1_inputs: [speed_mps, altitude_m, climb_rate_mps, rcs_dbsm, maneuver_dps, iff]
+    stage2_terms: {expected_lethality: 3, cpa_km: 3, ttg_min: 3, obj_value: 2}
+hier_blocks:
+  capability: {inputs: {speed_mps: 3, altitude_m: 3, rcs_dbsm: 2, maneuver_dps: 2}}
+  intent:     {inputs: {cpa_km: 3, aspect_deg: 3, obj_value: 2}}
+  urgency:    {inputs: {ttg_min: 3, climb_rate_mps: 2, track_quality: 2}}
+  final:      {inputs: {capability: 3, intent: 3, urgency: 3, iff: 2}}
+metrics:
+  snapshot_every_s: 60
+  min_tracks: 5
+  budgets: [5, 10]
+  ndcg_k: 10
+  latency_n: 500

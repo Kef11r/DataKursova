@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "airthreat"
+version = "0.1.0"
+description = "Нечітка нейронна мережа для пріоритезації повітряних цілей РЛС (курсова робота)"
+requires-python = ">=3.12"
+dependencies = [
+  "numpy>=2.1",
+  "pandas>=2.2",
+  "pyarrow>=17",
+  "duckdb>=1.1",
+  "torch>=2.6",
+  "scikit-learn>=1.5",
+  "scipy>=1.14",
+  "scikit-fuzzy>=0.5",
+  "pyyaml>=6.0",
+  "pydantic>=2.9",
+  "matplotlib>=3.9",
+  "joblib>=1.4",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+airthreat = ["warehouse/*.sql", "warehouse/queries/*.sql"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

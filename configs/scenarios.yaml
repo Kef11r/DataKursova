@@ -1,0 +1,55 @@
+# Пресети нальотів і склад наборів даних. Кількості — на сектор однієї РЛС.
+sim_dt_s: 2.0
+sectors_default: &sectors_default
+  - {azimuth_deg: [350, 60], weight: 2.0}    # північ — північний схід
+  - {azimuth_deg: [60, 120], weight: 2.0}    # схід
+  - {azimuth_deg: [150, 210], weight: 1.0}   # південь
+target_preference:            # родина цілі -> тип об'єкта -> вага вибору
+  drone:     {power_generation: 0.30, substation: 0.30, gas_oil: 0.15, residential: 0.10, transport: 0.10, military: 0.05}
+  cruise:    {power_generation: 0.35, substation: 0.25, gas_oil: 0.15, residential: 0.05, transport: 0.10, military: 0.10}
+  ballistic: {power_generation: 0.30, substation: 0.30, gas_oil: 0.10, residential: 0.05, transport: 0.05, military: 0.20}
+  decoy:     {residential: 0.60, military: 0.40}
+presets:
+  typical:
+    counts: {geran2: [25, 50], geran_jet: [5, 15], decoy: [10, 25], cruise: [0, 6], ballistic: [0, 4], aeroballistic: [0, 1], friendly: [0, 2]}
+    sectors: *sectors_default
+  massive:
+    counts: {geran2: [120, 200], geran_jet: [40, 80], decoy: [60, 120], cruise: [10, 30], ballistic: [4, 12], aeroballistic: [0, 4], friendly: [1, 3]}
+    sectors: *sectors_default
+  jet_heavy:
+    counts: {geran2: [10, 25], geran_jet: [25, 50], decoy: [5, 15], cruise: [0, 4], ballistic: [0, 4], aeroballistic: [0, 1], friendly: [0, 2]}
+    sectors: *sectors_default
+  decoy_heavy:
+    counts: {geran2: [15, 30], geran_jet: [3, 10], decoy: [40, 70], cruise: [0, 4], ballistic: [0, 3], aeroballistic: [0, 0], friendly: [0, 2]}
+    sectors: *sectors_default
+  ballistic_strike:
+    counts: {geran2: [20, 50], geran_jet: [5, 20], decoy: [5, 15], cruise: [0, 6], ballistic: [10, 30], aeroballistic: [2, 8], friendly: [0, 2]}
+    sectors: *sectors_default
+  ood_fast_jets:
+    counts: {geran2: [10, 25], geran_jet: [25, 50], decoy: [5, 15], cruise: [0, 4], ballistic: [0, 4], aeroballistic: [0, 1], friendly: [0, 2]}
+    sectors: *sectors_default
+    class_overrides:
+      geran_jet: {speed_mps: [170, 200]}
+  smoke:
+    counts: {geran2: [3, 4], geran_jet: [2, 2], decoy: [2, 2], cruise: [1, 2], ballistic: [1, 2], aeroballistic: [1, 1], friendly: [1, 1]}
+    sectors: *sectors_default
+    drone_launch_window_s: [0, 600]
+    strike_time_s: [3000, 3600]
+    max_duration_s: 9000
+datasets:
+  full:
+    seed: 20261101
+    persist_stride: 3
+    splits:
+      train: {typical: 24, massive: 4, jet_heavy: 10, decoy_heavy: 10, ballistic_strike: 8}
+      val:   {typical: 6, massive: 1, jet_heavy: 3, decoy_heavy: 2, ballistic_strike: 2}
+      test:  {typical: 6, massive: 1, jet_heavy: 3, decoy_heavy: 2, ballistic_strike: 2}
+      ood:   {ood_fast_jets: 6}
+  smoke:
+    seed: 7
+    persist_stride: 3
+    splits:
+      train: {smoke: 2}
+      val:   {smoke: 1}
+      test:  {smoke: 1}
+      ood:   {smoke: 1}

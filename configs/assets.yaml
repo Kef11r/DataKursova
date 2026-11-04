@@ -1,0 +1,30 @@
+# Умовний район: координати вигадані, відносно РЛС (км).
+# Цінність об'єкта = вага МАІ його типу / максимальна вага × importance.
+types:
+  - {code: power_generation, name_uk: "Генерація (ТЕС, ТЕЦ, ГЕС)"}
+  - {code: substation,       name_uk: "Підстанції 330/750 кВ"}
+  - {code: gas_oil,          name_uk: "Газова та нафтова інфраструктура"}
+  - {code: residential,      name_uk: "Житлова забудова міст"}
+  - {code: transport,        name_uk: "Транспортні вузли та мости"}
+  - {code: military,         name_uk: "Військові об'єкти"}
+# Матриця попарних порівнянь (шкала Сааті), рядок i проти стовпця j, порядок як у types.
+ahp_matrix:
+  - [1,            2,            3,   1,            4, 3]
+  - [0.5,          1,            2,   0.5,          3, 2]
+  - [0.3333333333, 0.5,          1,   0.3333333333, 2, 1]
+  - [1,            2,            3,   1,            4, 3]
+  - [0.25,         0.3333333333, 0.5, 0.25,         1, 0.5]
+  - [0.3333333333, 0.5,          1,   0.3333333333, 2, 1]
+assets:
+  - {id: 1,  code: tes_north,   name_uk: "ТЕС «Північна»",         type: power_generation, x_km: 35,  y_km: 60,  importance: 1.0}
+  - {id: 2,  code: tec_city,    name_uk: "ТЕЦ міста А",             type: power_generation, x_km: -15, y_km: 20,  importance: 0.9}
+  - {id: 3,  code: ps750_east,  name_uk: "ПС 750 кВ «Східна»",      type: substation,       x_km: 70,  y_km: 10,  importance: 1.0}
+  - {id: 4,  code: ps330_west,  name_uk: "ПС 330 кВ «Західна»",     type: substation,       x_km: -60, y_km: -20, importance: 0.8}
+  - {id: 5,  code: ps330_south, name_uk: "ПС 330 кВ «Південна»",    type: substation,       x_km: 10,  y_km: -70, importance: 0.8}
+  - {id: 6,  code: gas_station, name_uk: "Газорозподільна станція", type: gas_oil,          x_km: 50,  y_km: -40, importance: 0.8}
+  - {id: 7,  code: oil_depot,   name_uk: "Нафтобаза",               type: gas_oil,          x_km: -40, y_km: 70,  importance: 0.6}
+  - {id: 8,  code: city_a,      name_uk: "Місто А (центр)",         type: residential,      x_km: -10, y_km: 15,  importance: 1.0}
+  - {id: 9,  code: city_b,      name_uk: "Місто Б",                 type: residential,      x_km: 80,  y_km: -60, importance: 0.7}
+  - {id: 10, code: rail_hub,    name_uk: "Залізничний вузол",       type: transport,        x_km: 0,   y_km: 40,  importance: 0.7}
+  - {id: 11, code: bridge,      name_uk: "Міст через річку",        type: transport,        x_km: -30, y_km: -50, importance: 0.6}
+  - {id: 12, code: airfield,    name_uk: "Аеродром",                type: military,         x_km: -80, y_km: 40,  importance: 0.8}

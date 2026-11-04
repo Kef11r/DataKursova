@@ -1,0 +1,23 @@
+# Узагальнена 3D РЛС огляду (рішення 1 специфікації). Одиниці SI, кути — градуси.
+antenna_height_m: 15.0
+scan_period_s: 10.0
+max_range_m: 400000
+max_altitude_m: 40000
+max_elevation_deg: 45.0
+r50_ref_m: 250000          # дальність, на якій Pd = 0.5 для ЕПР 1 м²
+pd_slope_db: 1.5
+k_factor: 1.3333333333     # еквівалентний радіус Землі для рефракції
+range_noise_m: 50.0
+azimuth_noise_deg: 0.3
+elevation_noise_deg: 0.4
+rcs_noise_db: 1.0
+tracker:
+  accel_noise_mps2: 3.0
+  confirm_hits: 2
+  confirm_window: 3
+  delete_misses: 3
+  init_velocity_std_mps: 1000.0
+  quality_window: 6
+  rcs_ema_alpha: 0.3
+  maneuver_window_s: 30.0
+  iff_window: 3

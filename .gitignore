@@ -14,3 +14,6 @@ artifacts/
 
 # Робочі файли субагентів
 .superpowers/
+
+# Звіти smoke-прогону
+reports/smoke/

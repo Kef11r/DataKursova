@@ -34,7 +34,18 @@ def cmd_build_dw(args: argparse.Namespace, cfg: Config) -> None:
         print(f"  {table}: {n}")
 
 
-COMMANDS = {"generate": cmd_generate, "build-dw": cmd_build_dw}
+def cmd_train(args: argparse.Namespace, cfg: Config) -> None:
+    from airthreat.models.training import train_and_predict
+
+    p = _paths(args)
+    if args.fast:
+        cfg = cfg.with_training(max_epochs=1)
+    codes = [c.strip() for c in args.models.split(",") if c.strip()] if args.models else None
+    summary = train_and_predict(cfg, p["db"], p["artifacts"], codes)
+    print(summary.to_string(index=False))
+
+
+COMMANDS = {"generate": cmd_generate, "build-dw": cmd_build_dw, "train": cmd_train}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -45,10 +56,14 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("--dw-dir", default="data/warehouse")
     common.add_argument("--artifacts-dir", default="artifacts")
     common.add_argument("--reports-dir", default="reports")
+    fast = argparse.ArgumentParser(add_help=False)
+    fast.add_argument("--fast", action="store_true", help="одна епоха навчання: швидка перевірка конвеєра")
     parser = argparse.ArgumentParser(prog="python -m airthreat", description="Пріоритезація повітряних цілей РЛС")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("generate", parents=[common], help="згенерувати сирий набір даних (Parquet)")
     sub.add_parser("build-dw", parents=[common], help="зібрати сховище DuckDB (зірка) із сирого шару")
+    train = sub.add_parser("train", parents=[common, fast], help="навчити моделі й записати прогнози у сховище")
+    train.add_argument("--models", default=None, help="коди моделей через кому (за замовчуванням усі)")
     return parser
 
 

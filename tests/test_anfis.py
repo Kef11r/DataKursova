@@ -46,9 +46,19 @@ def test_fit_torch_keeps_best_epoch(cfg, data):
         def forward(self, x):
             return self.tsk(x)[:, 0]
 
-    hist = fit_torch(Head(), X, y, np.ones_like(y), Xv, yv, np.ones_like(yv), fast_cfg(cfg).experiment.training, 0.01)
+    head = Head()
+    hist = fit_torch(head, X, y, np.ones_like(y), Xv, yv, np.ones_like(yv), fast_cfg(cfg).experiment.training, 0.2)
     assert len(hist["val_metric"]) == hist["epochs"] >= 1
     assert hist["best_val_metric"] == pytest.approx(min(hist["val_metric"]))
+    # Передумови: рання зупинка спрацювала, і останню епоху найкраща вже перевищено
+    assert hist["best_epoch"] < hist["epochs"]
+    assert hist["val_metric"][-1] > hist["best_val_metric"] + 1e-4
+    # Відновлення: повернена мережа дає саме найкращу епоху, а не останню
+    head.eval()
+    with torch.no_grad():
+        pred = head(torch.tensor(Xv)).numpy()
+    mae = np.average(np.abs(pred - yv), weights=np.ones_like(yv))
+    assert mae == pytest.approx(hist["best_val_metric"], rel=1e-5, abs=1e-6)
 
 
 def test_flat_anfis_learns_synthetic_threat(flat, data):

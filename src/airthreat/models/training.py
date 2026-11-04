@@ -56,6 +56,8 @@ def train_and_predict(
     log: Callable[[str], None] = print,
 ) -> pd.DataFrame:
     """Навчає моделі codes (усі за замовчуванням), зберігає артефакти, пише прогнози val/test/ood у сховище."""
+    if not Path(db_path).is_file():  # connect() у режимі запису створив би порожній файл
+        raise FileNotFoundError(f"немає файлу сховища {db_path}: спершу зберіть його (build-dw)")
     codes = list(codes or MODEL_CLASSES)
     artifacts_dir = Path(artifacts_dir)
     artifacts_dir.mkdir(parents=True, exist_ok=True)

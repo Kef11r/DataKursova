@@ -49,8 +49,11 @@ def cmd_train(args: argparse.Namespace, cfg: Config) -> None:
 
 def cmd_evaluate(args: argparse.Namespace, cfg: Config) -> None:
     from airthreat.evaluation.report import evaluate
+    from airthreat.models.registry import MODEL_CLASSES, artifact_path
 
     p = _paths(args)
+    if not any(artifact_path(p["artifacts"], c).exists() for c in MODEL_CLASSES):
+        raise FileNotFoundError(f"у {p['artifacts']} немає навчених моделей")  # main() друкує підказку про train
     evaluate(cfg, p["db"], p["artifacts"], p["reports"])
     print(f"звіт: {p['reports'] / 'metrics.md'}")
 
@@ -129,19 +132,21 @@ def _models_error(args: argparse.Namespace) -> str | None:
 def _missing_step(args: argparse.Namespace) -> str | None:
     """Повідомлення про відсутній вихід попереднього кроку (сирі дані, сховище, модель) або None."""
     from airthreat.models.registry import MODEL_CLASSES, artifact_path
+    from airthreat.warehouse.etl import missing_raw_patterns
 
     p = _paths(args)
     ds = args.dataset
-    if args.command == "build-dw" and not (p["raw"].is_dir() and any(p["raw"].glob("*.parquet"))):
-        return f"немає сирих даних набору {ds}: спершу виконайте generate --dataset {ds}"
+    if args.command == "build-dw":
+        missing = missing_raw_patterns(p["raw"])
+        if missing:
+            return (f"немає сирих даних набору {ds} (бракує: {', '.join(missing)}): "
+                    f"спершу виконайте generate --dataset {ds}")
     if args.command in ("train", "evaluate", "rules", "plot-scenario") and not p["db"].is_file():
         return f"немає сховища набору {ds}: спершу виконайте build-dw --dataset {ds}"
-    if args.command in ("evaluate", "rules"):
-        needed = ["hier_anfis"] if args.command == "rules" else list(MODEL_CLASSES)
-        if not any(artifact_path(p["artifacts"], c).exists() for c in needed):
-            return f"немає навчених моделей набору {ds}: спершу виконайте train --dataset {ds}"
-        if args.command == "rules" and not artifact_path(p["artifacts"], "hier_anfis").exists():
-            return f"немає навченої hier_anfis набору {ds}: спершу виконайте train --dataset {ds} --models hier_anfis"
+    if args.command == "rules" and not artifact_path(p["artifacts"], "hier_anfis").exists():
+        return f"немає навченої hier_anfis набору {ds}: спершу виконайте train --dataset {ds} --models hier_anfis"
+    if args.command == "evaluate" and not any(artifact_path(p["artifacts"], c).exists() for c in MODEL_CLASSES):
+        return f"немає навчених моделей набору {ds}: спершу виконайте train --dataset {ds}"
     return None
 
 

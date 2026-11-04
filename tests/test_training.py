@@ -103,3 +103,11 @@ def test_cli_train_selected_models(smoke_dw_copy, tmp_path):
     assert main(args) == 0
     summary = pd.read_csv(tmp_path / "art" / "smoke" / "training_summary.csv")
     assert summary["model"].tolist() == ["heuristic", "mamdani"]
+
+
+def test_train_without_warehouse_file_raises_and_creates_nothing(cfg, tmp_path):
+    db = tmp_path / "dw" / "smoke.duckdb"
+    db.parent.mkdir()
+    with pytest.raises(FileNotFoundError, match="smoke.duckdb"):
+        train_and_predict(cfg, db, tmp_path / "art", ["heuristic"], log=lambda s: None)
+    assert not db.exists()

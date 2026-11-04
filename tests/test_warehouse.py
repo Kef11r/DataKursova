@@ -1,9 +1,11 @@
+import shutil
+
 import pandas as pd
 import pytest
 
 from airthreat.columns import FEATURE_COLUMNS
 from airthreat.warehouse.etl import (
-    QUERY_DIR, build_warehouse, connect, load_mart, register_model, run_query_file, write_predictions,
+    QUERY_DIR, build_warehouse, connect, load_mart, missing_raw_patterns, register_model, run_query_file, write_predictions,
 )
 
 
@@ -29,6 +31,27 @@ def test_build_returns_counts(smoke_raw, tmp_path):
     counts = build_warehouse(smoke_raw, tmp_path / "x.duckdb")
     assert counts["dim_target"] == len(pd.read_parquet(smoke_raw / "targets"))
     assert {"dim_target", "fact_track_update", "fact_truth_point"} <= set(counts)
+
+
+@pytest.mark.parametrize("drop", ["track_updates", "scenarios.parquet"])
+def test_build_with_incomplete_raw_keeps_existing_warehouse(smoke_raw, tmp_path, drop):
+    raw = tmp_path / "raw"
+    shutil.copytree(smoke_raw, raw)
+    target = raw / drop
+    shutil.rmtree(target) if target.is_dir() else target.unlink()
+    db = tmp_path / "x.duckdb"
+    wal = tmp_path / "x.duckdb.wal"
+    db.write_bytes(b"stored warehouse")
+    wal.write_bytes(b"stored wal")
+    assert missing_raw_patterns(raw) == [f"{drop}/*.parquet" if drop == "track_updates" else drop]
+    with pytest.raises(FileNotFoundError, match=drop):
+        build_warehouse(raw, db)
+    assert db.read_bytes() == b"stored warehouse" and wal.read_bytes() == b"stored wal"
+
+
+def test_missing_raw_patterns_empty_for_complete_set(smoke_raw, tmp_path):
+    assert missing_raw_patterns(smoke_raw) == []
+    assert len(missing_raw_patterns(tmp_path / "nothing")) == 7
 
 
 def test_no_orphans(smoke_dw):

@@ -110,9 +110,19 @@ def _exec(con: duckdb.DuckDBPyConnection, sql: str, params: list | None = None) 
     return con.execute(sql, params or []).fetchall()
 
 
+def missing_raw_patterns(raw_dir: Path | str) -> list[str]:
+    """Шаблони STAGING, для яких у raw_dir немає жодного файлу (порожній список — сирий шар повний)."""
+    raw_dir = Path(raw_dir)
+    return [pattern for pattern in STAGING.values() if not any(raw_dir.glob(pattern))]
+
+
 def build_warehouse(raw_dir: Path | str, db_path: Path | str) -> dict[str, int]:
-    """Збирає сховище з нуля: схема, staging-представлення, вимірі й факти, вітрини."""
+    """Збирає сховище з нуля: схема, staging-представлення, вимірі й факти, вітрини. Спершу перевіряє сирий шар:
+    якщо чогось бракує, кидає FileNotFoundError і не чіпає наявне сховище."""
     raw_dir, db_path = Path(raw_dir), Path(db_path)
+    missing = missing_raw_patterns(raw_dir)
+    if missing:
+        raise FileNotFoundError(f"у сирих даних {raw_dir} бракує: {', '.join(missing)}")
     db_path.parent.mkdir(parents=True, exist_ok=True)
     for stale in (db_path, db_path.with_name(db_path.name + ".wal")):
         if stale.exists():

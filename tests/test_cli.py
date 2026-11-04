@@ -1,5 +1,6 @@
 """Командний рядок: зрозумілі повідомлення замість трасувань у передбачуваних ситуаціях."""
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -34,14 +35,37 @@ def test_build_dw_without_raw_data_names_generate(tmp_path, capsys):
     assert "спершу виконайте generate --dataset smoke" in capsys.readouterr().err
 
 
+def test_build_dw_with_incomplete_raw_data_names_generate_and_keeps_warehouse(smoke_raw, tmp_path, capsys):
+    raw = tmp_path / "raw" / "smoke"
+    raw.mkdir(parents=True)
+    shutil.copy(smoke_raw / "scenarios.parquet", raw / "scenarios.parquet")  # решти файлів немає
+    db = tmp_path / "dw" / "smoke.duckdb"
+    db.parent.mkdir()
+    db.write_bytes(b"stored warehouse")
+    assert main(_args(tmp_path, "build-dw")) == 1
+    err = capsys.readouterr().err
+    assert "спершу виконайте generate --dataset smoke" in err and "track_updates" in err
+    assert db.read_bytes() == b"stored warehouse"
+
+
 @pytest.mark.parametrize("command", ["train", "evaluate", "rules", "plot-scenario"])
 def test_commands_without_warehouse_name_build_dw(tmp_path, capsys, command):
+    (tmp_path / "dw").mkdir()  # каталог є, файлу сховища немає: DuckDB не повинен створити порожній файл
     assert main(_args(tmp_path, command)) == 1
     assert "спершу виконайте build-dw --dataset smoke" in capsys.readouterr().err
+    assert not (tmp_path / "dw" / "smoke.duckdb").exists()
 
 
 def test_rules_without_hier_anfis_artifact_names_train(smoke_dw_copy, tmp_path, capsys):
     args = ["rules", "--config-dir", str(CONFIG_DIR), "--dw-dir", str(smoke_dw_copy.parent),
             "--artifacts-dir", str(tmp_path / "art"), "--reports-dir", str(tmp_path / "rep")]
     assert main(args) == 1
-    assert "спершу виконайте train --dataset smoke" in capsys.readouterr().err
+    assert "спершу виконайте train --dataset smoke --models hier_anfis" in capsys.readouterr().err
+
+
+def test_evaluate_without_artifacts_names_generic_train(smoke_dw_copy, tmp_path, capsys):
+    args = ["evaluate", "--config-dir", str(CONFIG_DIR), "--dw-dir", str(smoke_dw_copy.parent),
+            "--artifacts-dir", str(tmp_path / "art"), "--reports-dir", str(tmp_path / "rep")]
+    assert main(args) == 1
+    err = capsys.readouterr().err
+    assert "спершу виконайте train --dataset smoke" in err and "--models" not in err

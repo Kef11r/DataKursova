@@ -5,8 +5,8 @@
 Запуск: .venv/Scripts/python.exe scripts/xanfis_check.py --dataset full [--rows 5000]
 
 Обидві моделі вчаться на одній підвибірці train без ваг класів, на тих самих ознаках у [0, 1],
-з 24 гаусовими правилами Такагі–Сугено 1-го порядку, батчем 128 і однаковою кількістю епох;
-порівнюються MAE на test і час навчання.
+з 24 гаусовими правилами Такагі–Сугено 1-го порядку і батчем 128; кількість епох та умови зупинки
+різні (див. примітку в звіті). Порівнюються MAE на test і час навчання.
 xanfis навчає висновки правил методом найменших квадратів (гібридне навчання) і без вихідної
 сигмоїди (з нею він падає), тому його прогноз обрізається до [0, 1].
 Результат: reports/<dataset>/xanfis_check.md.
@@ -79,17 +79,23 @@ def main(argv: list[str] | None = None) -> int:
     xa_mae = _mae(y_test, xa_pred)
     xa_params = sum(p.numel() for p in xa.network.parameters())
     const_mae = _mae(y_test, np.full(len(y_test), train[LABEL_COLUMN].mean()))
+    median_mae = _mae(y_test, np.full(len(y_test), train[LABEL_COLUMN].median()))
 
     rows = [("Плоска ANFIS (власна)", ours.complexity()["n_params"], ours_s, ours_mae),
             ("xanfis AnfisRegressor 1.0.0", xa_params, xa_s, xa_mae)]
     lines = [f"# Перехресна перевірка плоскої ANFIS: набір {args.dataset}", "",
              f"Навчання без ваг класів: рядків train — {len(train)}, епох — до {tcfg.max_epochs}, батч — {BATCH}, "
-             f"правил — {n_rules}. Оцінка: рядків test — {len(test)}, MAE сталого прогнозу — {const_mae:.4f}.", "",
-             "| Модель | Параметрів | Навчання, с | MAE test | MAE / сталий прогноз |", "|---|---|---|---|---|"]
-    lines += [f"| {name} | {n} | {s:.1f} | {mae:.4f} | {mae / const_mae:.3f} |" for name, n, s, mae in rows]
+             f"правил — {n_rules}. Оцінка: рядків test — {len(test)}. MAE сталого прогнозу: середнього train — "
+             f"{const_mae:.4f}, медіани train (оптимум MAE серед сталих) — {median_mae:.4f}.", "",
+             "| Модель | Параметрів | Навчання, с | MAE test | MAE / середнє | MAE / медіана |",
+             "|---|---|---|---|---|---|"]
+    lines += [f"| {name} | {n} | {s:.1f} | {mae:.4f} | {mae / const_mae:.3f} | {mae / median_mae:.3f} |"
+              for name, n, s, mae in rows]
     lines += ["", f"Умови не цілком однакові: власна ANFIS зупиняється рано за MAE на val і має вихідну сигмоїду; "
               f"xanfis навчається рівно {tcfg.max_epochs} епох без val, її вихід лінійний і обрізається до [0, 1]. "
-              "Відношення MAE до сталого прогнозу, близьке до 1, означає, що модель майже нічого не навчилася."]
+              "Власна ANFIS тут навчається без ваг класів, тому її MAE відрізняється від наведеного в metrics.md. "
+              "Відношення MAE до сталого прогнозу, близьке до 1 або більше за 1, означає, що модель не краща "
+              "за сталий прогноз."]
     out = Path(args.reports_dir) / args.dataset / "xanfis_check.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")

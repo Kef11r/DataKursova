@@ -11,6 +11,7 @@ from airthreat.geometry import wrap_angle
 from airthreat.sim.radar import ScanResult
 
 NONE, TENTATIVE, CONFIRMED = 0, 1, 2
+HEADING_MIN_HITS = 2  # курс має сенс, лише коли швидкість оцінена щонайменше з двох виявлень
 
 
 def _transition(T: np.ndarray, q: float) -> tuple[np.ndarray, np.ndarray]:
@@ -112,8 +113,9 @@ class Tracker:
         self.last_iff[cur & np.asarray(scan.iff_reply, dtype=bool)] = scan_idx
         self.hdg[c] = np.roll(self.hdg[c], -1, axis=1)
         self.hdg_t[c] = np.roll(self.hdg_t[c], -1, axis=1)
-        self.hdg[c, -1] = np.arctan2(self.x[c, 4], self.x[c, 3])
-        self.hdg_t[c, -1] = time_s
+        known = self.hits[c] >= HEADING_MIN_HITS
+        self.hdg[c, -1] = np.where(known, np.arctan2(self.x[c, 4], self.x[c, 3]), np.nan)
+        self.hdg_t[c, -1] = np.where(known, time_s, np.nan)
         # 5. керування треками
         tent = self.status == TENTATIVE
         confirm = tent & (self.hits >= tc.confirm_hits)

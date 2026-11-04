@@ -104,3 +104,18 @@ def test_maneuver_rate_in_turn(cfg):
         values.append(o.maneuver_dps.iloc[0] if len(o) else np.nan)
     assert np.nanmax(values[2:10]) < 0.05
     assert all(0.85 <= v <= 1.15 for v in values[30:])
+
+
+def test_maneuver_zero_after_confirmation_for_any_heading(cfg):
+    """Ціль летить не вздовж +x: курс на старті треку не дає фальшивого маневру."""
+    rng = np.random.default_rng(5)
+    tr = Tracker(1, cfg.radar)
+    v = np.array([0.0, -200.0, 0.0])
+    start = np.array([50_000.0, 80_000.0, 3_000.0])
+    values = []
+    for k in range(8):
+        p = start + v * 10.0 * k
+        o = tr.step(k, 10.0 * k, _scan([True], [p + rng.normal(0.0, 1.0, 3)], noise_m=1.0))
+        values.append(o.maneuver_dps.iloc[0] if len(o) else np.nan)
+    assert np.isnan(values[0])
+    assert np.nanmax(values[1:]) < 0.05

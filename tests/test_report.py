@@ -10,7 +10,10 @@ import pytest
 import torch
 
 from airthreat.__main__ import main
-from airthreat.evaluation.plots import break_gaps, pick_example_targets, plot_model_comparison, short_number
+from airthreat.config import load_config
+from airthreat.evaluation.plots import (
+    DPI, break_gaps, draw_scenario_map, pick_example_targets, plot_model_comparison, plot_scenario_map, short_number,
+)
 from airthreat.evaluation.report import evaluate, metrics_markdown
 from airthreat.models.hierarchical import HierAnfisModel
 from airthreat.models.rules import (
@@ -168,3 +171,66 @@ def test_metrics_markdown_states_snapshot_count_per_metric_and_gbm_note(cfg):
     assert "Kendall τ — від 0 до 20" in line and "NDCG@10 — 20" in line and "Боєзапас 10 — 15" in line
     assert "Число зрізів різниться між моделями" in line
     assert "Для GBM у стовпці «Параметрів» — кількість вузлів дерев." in text
+
+
+def _map_inputs():
+    """Реальні об'єкти з configs/assets.yaml (як їх дає scenario_map_from_dw) і траєкторії до ≈ 450 км від РЛС."""
+    assets = pd.DataFrame([{"asset_id": a.id, "code": a.code, "x_m": a.x_km * 1000.0, "y_m": a.y_km * 1000.0}
+                           for a in load_config(CONFIG_DIR).assets.assets])
+    far = [(380e3, 60e3, "cruise"), (60e3, -445e3, "ballistic"), (-80e3, 290e3, "drone"), (260e3, -100e3, "drone"),
+           (-60e3, -180e3, "decoy"), (200e3, 220e3, "decoy"), (-20e3, 15e3, "friendly")]
+    rows = []
+    for tid, (x0, y0, family) in enumerate(far, start=1):
+        target = assets.iloc[tid % len(assets)]
+        for t, k in enumerate(np.linspace(0.0, 1.0, 20)):
+            rows.append({"target_id": tid, "family": family, "time_s": 30.0 * t,
+                         "x": x0 + k * (target.x_m - x0), "y": y0 + k * (target.y_m - y0)})
+    return pd.DataFrame(rows), assets
+
+
+def _box(center, half):
+    x, y = center
+    return (x - half, y - half, x + half, y + half)
+
+
+def _overlap(a, b):
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def test_scenario_map_asset_labels_are_legible_and_do_not_collide():
+    truth, assets = _map_inputs()
+    fig = draw_scenario_map(truth, assets, "Сценарій 70")
+    try:
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+        ax = fig.axes[0]
+        labels = {t.get_text(): t.get_window_extent(renderer).extents for t in ax.texts if t.get_text()}
+        assert sorted(labels, key=int) == [str(i) for i in range(1, 13)]
+        px = DPI / 72.0
+        markers = []  # (підпис, прямокутник у пікселях екрана): квадрати об'єктів і трикутник РЛС
+        for coll in ax.collections:
+            half = np.sqrt(float(coll.get_sizes()[0])) / 2.0 * px
+            markers += [(f"маркер {i}", _box(xy, half)) for i, xy in enumerate(ax.transData.transform(coll.get_offsets()))]
+        assert len(markers) == len(assets) + 1
+        legends = [lg.get_window_extent(renderer).extents for lg in [*fig.legends, ax.get_legend()] if lg is not None]
+        assert legends
+        axes_box = ax.get_window_extent(renderer).extents
+        names = sorted(labels, key=int)
+        for i, a in enumerate(names):
+            box = labels[a]
+            assert axes_box[0] <= box[0] and axes_box[1] <= box[1] and box[2] <= axes_box[2] and box[3] <= axes_box[3], a
+            for b in names[i + 1:]:
+                assert not _overlap(box, labels[b]), f"підписи {a} і {b} накладаються"
+            for name, mbox in markers:
+                assert not _overlap(box, mbox), f"підпис {a} накриває {name}"
+            for lbox in legends:
+                assert not _overlap(box, lbox), f"підпис {a} накриває легенду"
+    finally:
+        plt.close(fig)
+
+
+def test_scenario_map_is_deterministic_and_keeps_print_width(tmp_path):
+    truth, assets = _map_inputs()
+    one = plt.imread(plot_scenario_map(truth, assets, tmp_path / "one.png", "Сценарій 70"))
+    two = plt.imread(plot_scenario_map(truth, assets, tmp_path / "two.png", "Сценарій 70"))
+    assert one.shape[1] == int(7.0 * DPI) and np.array_equal(one, two)

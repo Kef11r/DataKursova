@@ -248,26 +248,92 @@ def plot_membership_functions(model, train: pd.DataFrame, path: Path | str) -> P
     return _save(fig, path)
 
 
-def plot_scenario_map(truth: pd.DataFrame, assets: pd.DataFrame, path: Path | str, title: str) -> Path:
-    """Траєкторії цілей сценарію (x, y, км) трьома групами родин; квадрати — захищені об'єкти
-    з номерами asset_id; трикутник — РЛС у початку координат."""
-    fig, axes = _figure(1, 1, (PRINT_WIDTH, 6.6))
+LABEL_RADII_PT = (3.0, 12.0, 22.0, 34.0, 48.0, 64.0)  # відстань підпису від маркера, пт: спершу впритул, далі з виноскою
+LABEL_DIRECTIONS = ((1, 1), (-1, 1), (1, -1), (-1, -1), (1, 0), (-1, 0), (0, 1), (0, -1))  # порядок спроб: NE, NW, SE, SW, E, W, N, S
+LABEL_MARGIN_PT = 2.0  # зазор між підписом і чужими маркерами, підписами, легендою, краєм осей
+ASSET_MARKER_S, RADAR_MARKER_S = 18, 60  # площі маркерів scatter, пт²
+
+
+def _inflate(box, d: float):
+    return (box[0] - d, box[1] - d, box[2] + d, box[3] + d)
+
+
+def _overlap_area(a, b) -> float:
+    return max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+
+
+def _place_asset_labels(fig, ax, assets: pd.DataFrame, obstacles: list) -> None:
+    """Підписує номери об'єктів так, щоб підписи не накладалися на маркери, одне на одного, легенду та край осей.
+    Для кожного об'єкта за фіксованим порядком перебираються зсуви (LABEL_RADII_PT × LABEL_DIRECTIONS), береться
+    перший без перетинів (інакше — з найменшим перекриттям); далекий підпис з'єднано тонкою виноскою.
+    Детермінований: той самий вхід дає той самий рисунок."""
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    px = fig.dpi / 72.0
+    margin = LABEL_MARGIN_PT * px
+    inner = ax.get_window_extent(renderer).extents
+    taken = list(obstacles)
+    for row in assets.sort_values("asset_id").itertuples(index=False):
+        xy = (row.x_m / 1000.0, row.y_m / 1000.0)
+        ann = ax.annotate(str(row.asset_id), xy, xytext=(0, 0), textcoords="offset points", fontsize=8, color=INK,
+                          zorder=5, bbox={"boxstyle": "round,pad=0.1", "fc": SURFACE, "ec": "none", "alpha": 0.85})
+        best, best_cost = None, float("inf")
+        for r in LABEL_RADII_PT:
+            for dx, dy in LABEL_DIRECTIONS:
+                k = r / np.hypot(dx, dy)
+                ann.set_position((dx * k, dy * k))
+                ann.set_ha("left" if dx > 0 else "right" if dx < 0 else "center")
+                ann.set_va("bottom" if dy > 0 else "top" if dy < 0 else "center")
+                box = _inflate(tuple(ann.get_window_extent(renderer).extents), margin)
+                cost = sum(_overlap_area(box, o) for o in taken)
+                cost += 1e6 * max(0.0, inner[0] - box[0], inner[1] - box[1], box[2] - inner[2], box[3] - inner[3])
+                if cost < best_cost:
+                    best, best_cost = ((dx * k, dy * k), ann.get_ha(), ann.get_va(), r, box), cost
+                if cost == 0.0:
+                    break
+            if best_cost == 0.0:
+                break
+        offset, ha, va, r, box = best
+        ann.set_position(offset)
+        ann.set_ha(ha)
+        ann.set_va(va)
+        taken.append(box)
+        if r > LABEL_RADII_PT[0]:  # тонка виноска від кута (краю) підпису до маркера
+            ax.annotate("", xy, xytext=offset, textcoords="offset points", zorder=4,
+                        arrowprops={"arrowstyle": "-", "color": INK_2, "lw": 0.6, "shrinkA": 0, "shrinkB": 3})
+
+
+def draw_scenario_map(truth: pd.DataFrame, assets: pd.DataFrame, title: str):
+    """Малює мапу сценарію й повертає фігуру (без збереження). Легенда — під осями, щоб не накривати підписи."""
+    fig, axes = _figure(1, 1, (PRINT_WIDTH, 6.9))
+    fig.set_dpi(DPI)  # розмір у пікселях, за яким розставляємо підписи, збігається з розміром збереженого PNG
     ax = axes[0, 0]
     for families, label, color in MAP_GROUPS:
         part = truth[truth["family"].isin(families)]
         for i, (_, d) in enumerate(part.groupby("target_id")):
             ax.plot(d["x"] / 1000.0, d["y"] / 1000.0, color=color, lw=0.9, alpha=0.85, label=None if i else label)
-    ax.scatter(assets["x_m"] / 1000.0, assets["y_m"] / 1000.0, marker="s", s=18, color=INK, zorder=3,
+    ax.scatter(assets["x_m"] / 1000.0, assets["y_m"] / 1000.0, marker="s", s=ASSET_MARKER_S, color=INK, zorder=3,
                label="захищені об'єкти (номер за таблицею об'єктів)")
-    for row in assets.itertuples(index=False):
-        ax.annotate(str(row.asset_id), (row.x_m / 1000.0, row.y_m / 1000.0), xytext=(3, 3),
-                    textcoords="offset points", fontsize=8, color=INK, zorder=5,
-                    bbox={"boxstyle": "round,pad=0.1", "fc": SURFACE, "ec": "none", "alpha": 0.85})
-    ax.scatter([0], [0], marker="^", s=60, color=INK, zorder=4, label="РЛС")
+    ax.scatter([0], [0], marker="^", s=RADAR_MARKER_S, color=INK, zorder=4, label="РЛС")
     ax.set_aspect("equal", adjustable="datalim")
     ax.set_xlabel("x (схід), км", fontsize=8, color=INK_2)
     ax.set_ylabel("y (північ), км", fontsize=8, color=INK_2)
     ax.set_title(title, fontsize=10, loc="left")
-    ax.legend(loc="best", frameon=False, fontsize=8, labelcolor=INK_2)
-    fig.tight_layout()
-    return _save(fig, path)
+    handles, labels = ax.get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncols=2, frameon=False, fontsize=8, labelcolor=INK_2)
+    fig.tight_layout(rect=(0, 0.11, 1, 1))
+    fig.canvas.draw()  # після tight_layout межі осей (aspect) уже остаточні
+    px = fig.dpi / 72.0
+    obstacles = []
+    for coll, s in zip(ax.collections, (ASSET_MARKER_S, RADAR_MARKER_S)):
+        half = np.sqrt(s) / 2.0 * px
+        obstacles += [(x - half, y - half, x + half, y + half) for x, y in ax.transData.transform(coll.get_offsets())]
+    obstacles += [tuple(lg.get_window_extent().extents) for lg in fig.legends]
+    _place_asset_labels(fig, ax, assets, obstacles)
+    return fig
+
+
+def plot_scenario_map(truth: pd.DataFrame, assets: pd.DataFrame, path: Path | str, title: str) -> Path:
+    """Траєкторії цілей сценарію (x, y, км) трьома групами родин; квадрати — захищені об'єкти
+    з номерами asset_id; трикутник — РЛС у початку координат."""
+    return _save(draw_scenario_map(truth, assets, title), path)

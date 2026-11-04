@@ -87,6 +87,9 @@ def main(argv: list[str] | None = None) -> int:
              f"правил — {n_rules}. Оцінка: рядків test — {len(test)}, MAE сталого прогнозу — {const_mae:.4f}.", "",
              "| Модель | Параметрів | Навчання, с | MAE test | MAE / сталий прогноз |", "|---|---|---|---|---|"]
     lines += [f"| {name} | {n} | {s:.1f} | {mae:.4f} | {mae / const_mae:.3f} |" for name, n, s, mae in rows]
+    lines += ["", f"Умови не цілком однакові: власна ANFIS зупиняється рано за MAE на val і має вихідну сигмоїду; "
+              f"xanfis навчається рівно {tcfg.max_epochs} епох без val, її вихід лінійний і обрізається до [0, 1]. "
+              "Відношення MAE до сталого прогнозу, близьке до 1, означає, що модель майже нічого не навчилася."]
     out = Path(args.reports_dir) / args.dataset / "xanfis_check.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")

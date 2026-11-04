@@ -131,6 +131,8 @@ def build_warehouse(raw_dir: Path | str, db_path: Path | str) -> dict[str, int]:
 
 
 def load_mart(con: duckdb.DuckDBPyConnection, splits: Sequence[str]) -> pd.DataFrame:
+    """Вітрина mart_training_set для розбиттів splits (train, val, test, ood): одна таблиця pandas з
+    ознаками, мітками й ключами, впорядкована за update_key. Лише читає зі з'єднання."""
     marks = ", ".join("?" for _ in splits)
     return con.execute(
         f"SELECT * FROM mart_training_set WHERE split IN ({marks}) ORDER BY update_key", list(splits)

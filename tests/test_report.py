@@ -1,17 +1,21 @@
 """Звіт: таблиця метрик, правила українською, графіки й команди CLI."""
 
+import copy
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
+import torch
 
 from airthreat.__main__ import main
 from airthreat.evaluation.plots import break_gaps, pick_example_targets, plot_model_comparison, short_number
 from airthreat.evaluation.report import evaluate, metrics_markdown
 from airthreat.models.hierarchical import HierAnfisModel
-from airthreat.models.rules import describe_hier_rules, rules_word, term_labels, term_names
+from airthreat.models.rules import (
+    INACTIVE_LABEL, active_term_labels, block_activity, describe_hier_rules, rules_word, term_labels, term_names,
+)
 from tests.model_helpers import fast_cfg, synthetic_frame
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "configs"
@@ -39,16 +43,51 @@ def hier(cfg):
     return HierAnfisModel(fast_cfg(cfg)).fit(synthetic_frame(1500, 1), synthetic_frame(400, 2, "val"))
 
 
-def test_describe_hier_rules_lists_every_rule(hier):
-    text = describe_hier_rules(hier)
-    rules = [line for line in text.splitlines() if ". ЯКЩО " in line]
+@pytest.fixture(scope="module")
+def train_frame():
+    return synthetic_frame(1500, 1)
+
+
+def test_describe_hier_rules_lists_every_rule(hier, train_frame):
+    text = describe_hier_rules(hier, train_frame)
+    rules = [line for line in text.splitlines() if "ЯКЩО " in line]  # активні (з номером) і неактивні (з «-»)
     assert len(rules) == 120
-    assert "## Блок «спроможність» (36 правил)" in text
-    assert "## Блок «загроза» (54 правила)" in text
+    assert "## Блок «спроможність» (36 правил, з них активних" in text
+    assert "## Блок «загроза» (54 правила, з них активних" in text
     final = [line for line in rules if ", ТО загроза = " in line]
-    values = [float(line.rsplit("= ", 1)[1]) for line in final]
+    active = [line for line in final if line[0].isdigit()]
+    values = [float(line.split("= ", 1)[1].split()[0]) for line in active]
     assert len(final) == 54 and values == sorted(values, reverse=True)
-    assert "відповідь «свій» ВІДСУТНЯ" in final[0]  # найзагрозливіше правило — для «чужого»
+    assert "домінує в " in active[0] and "% рядків train" in active[0]
+    assert "відповідь «свій» ВІДСУТНЯ" in active[0]  # найзагрозливіше правило — для «чужого»
+
+
+def test_dead_term_is_labelled_inactive_and_its_rules_are_listed_apart(hier, train_frame):
+    model = copy.deepcopy(hier)
+    block = model.net.blocks["capability"]
+    first = model.net.inputs["capability"][0]
+    with torch.no_grad():
+        block.centers[0][-1] = 6.0  # верхній терм далеко за межами даних у шкалі 0…1
+    act = block_activity(block, model.net.inputs["capability"], model.block_inputs(train_frame)["capability"])
+    n = block.n_terms[0]
+    assert not act.term_active[0][-1] and act.term_active[0][:-1].all()
+    assert act.labels[0][-1] == INACTIVE_LABEL
+    assert act.labels[0][:-1] == term_names(first, n - 1)  # активні терми — назви за рангом серед активних
+    dead_rules = block.rule_terms[:, 0].numpy() == n - 1
+    assert not act.rule_active[dead_rules].any()
+    text = describe_hier_rules(model, train_frame)
+    section = text.split("## Блок «спроможність»")[1].split("## Блок")[0]
+    active_part, _, inactive_part = section.partition("Правила, що не активуються на даних train")
+    assert INACTIVE_LABEL not in active_part.split("Правила:")[1]
+    assert inactive_part.count(f"{INACTIVE_LABEL}") >= int(dead_rules.sum())
+    assert f"Таких правил у блоці: {int((~act.rule_active).sum())} з {block.n_rules}" in inactive_part
+
+
+def test_active_term_labels_fall_back_to_raw_rank_when_single_active():
+    assert active_term_labels("speed_mps", [0.1, 0.5, 0.9], [False, True, False]) == [
+        INACTIVE_LABEL, "СЕРЕДНЯ", INACTIVE_LABEL]
+    assert active_term_labels("speed_mps", [0.1, 0.5, 0.9], [True, False, True]) == [
+        "НИЗЬКА", INACTIVE_LABEL, "ВИСОКА"]
 
 
 def test_metrics_markdown_marks_undefined_values(cfg):
@@ -92,7 +131,8 @@ def test_model_comparison_drops_undefined_budget(tmp_path):
                             "budget_at_5": [0.8, 0.9], "budget_at_10": [NAN, NAN]})
     one = plt.imread(plot_model_comparison(metrics, tmp_path / "one.png"))
     two = plt.imread(plot_model_comparison(metrics.assign(budget_at_10=[0.7, 0.6]), tmp_path / "two.png"))
-    assert two.shape[1] > 1.5 * one.shape[1]  # без визначених значень панель «боєзапас 10» не малюється
+    assert one.shape[1] == two.shape[1]  # ширина рисунка стала: панелі йдуть одна під одною
+    assert two.shape[0] > 1.5 * one.shape[0]  # без визначених значень панель «боєзапас 10» не малюється
 
 
 def test_evaluate_without_models_explains_next_step(cfg, smoke_dw, tmp_path):
@@ -114,3 +154,17 @@ def test_cli_train_evaluate_rules_and_map(smoke_dw_copy, tmp_path):
     assert len(list((rep / "figures").glob("scenario_*.png"))) == 1
     assert "| Ієрархічна ANFIS |" in (rep / "metrics.md").read_text(encoding="utf-8")
     assert ". ЯКЩО " in (rep / "rules_hier_anfis.md").read_text(encoding="utf-8")
+
+
+def test_metrics_markdown_states_snapshot_count_per_metric_and_gbm_note(cfg):
+    base = {"split": "test", "n_rows": 10, "n_snapshots": 20, "mae": 0.1, "rmse": 0.2, "level_accuracy": 0.9,
+            "macro_f1": 0.5, "recall_critical": 0.5, "kendall_tau": 0.4, "ndcg_at_10": 0.8, "top10_recall": 0.7,
+            "budget_at_5": 0.9, "budget_at_10": 0.8, "latency_ms": 1.0, "n_params": 1, "n_rules": 0,
+            "class_accuracy": NAN, "n_kendall_tau": 20, "n_ndcg_at_10": 20, "n_top10_recall": 15,
+            "n_budget_at_5": 19, "n_budget_at_10": 15}
+    rows = [{**base, "model": "hier_anfis"}, {**base, "model": "heuristic", "n_kendall_tau": 0}]
+    text = metrics_markdown(pd.DataFrame(rows), cfg.experiment.metrics)
+    line = next(s for s in text.splitlines() if s.startswith("Зрізів, у яких метрика визначена"))
+    assert "Kendall τ — від 0 до 20" in line and "NDCG@10 — 20" in line and "Боєзапас 10 — 15" in line
+    assert "Число зрізів різниться між моделями" in line
+    assert "Для GBM у стовпці «Параметрів» — кількість вузлів дерев." in text

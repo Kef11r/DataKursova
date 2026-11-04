@@ -137,6 +137,18 @@ class HierAnfisModel(TorchThreatModel):
     def n_rules(self) -> int:
         return sum(b.n_rules for b in self.net.blocks.values())
 
+    def block_inputs(self, df: pd.DataFrame) -> dict[str, torch.Tensor]:
+        """Входи кожного блоку (B, d) для рядків df, у порядку net.inputs[блок]: підблоки беруть масштабовані
+        ознаки, final — виходи підблоків і ознаки. Лише для читання: прогноз моделі це не змінює."""
+        X = torch.as_tensor(self.pipeline.transform(df))
+        net = self.net
+        with torch.no_grad():
+            sub_in = {k: X[:, [net.feature_index[f] for f in net.inputs[k]]] for k in net.sub}
+            outs = {k: net.blocks[k](sub_in[k]) for k in net.sub}
+            final_in = torch.stack(
+                [outs[i] if i in outs else X[:, net.feature_index[i]] for i in net.inputs["final"]], dim=1)
+        return {**sub_in, "final": final_in}
+
     def block_outputs(self, df: pd.DataFrame) -> pd.DataFrame:
         """Виходи підблоків і підсумкова загроза для кожного рядка df."""
         X = torch.as_tensor(self.pipeline.transform(df))

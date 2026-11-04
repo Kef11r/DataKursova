@@ -34,6 +34,8 @@ def regression_metrics(y_true, y_pred) -> dict[str, float]:
 
 
 def level_metrics(level_true, level_pred) -> dict[str, float]:
+    """Точність рівнів, macro-F1 і recall критичних (рівень 3) за цілими рівнями 0…3 справжніх і прогнозованих
+    міток; NaN для порожнього входу, а recall — ще й коли критичних рядків немає."""
     t = np.asarray(level_true, dtype=int)
     p = np.asarray(level_pred, dtype=int)
     if t.size == 0:
@@ -120,7 +122,8 @@ def ranking_metric_names(mcfg: MetricsConfig) -> list[str]:
 
 
 def ranking_metrics(df: pd.DataFrame, threat_pred, mcfg: MetricsConfig) -> dict[str, float]:
-    """Середні по зрізах (NaN-зрізи пропускаються); зрізи, де всі справжні загрози рівні, не рахуються."""
+    """Середні по зрізах (NaN-зрізи пропускаються); зрізи, де всі справжні загрози рівні, не рахуються.
+    Крім середніх повертає n_snapshots (використані зрізи) і n_<метрика> — у скількох зрізах метрика визначена."""
     y_all = df["threat_true"].to_numpy(dtype=float)
     p_all = np.asarray(threat_pred, dtype=float)
     k = mcfg.ndcg_k
@@ -137,7 +140,8 @@ def ranking_metrics(df: pd.DataFrame, threat_pred, mcfg: MetricsConfig) -> dict[
         values[f"top{k}_recall"].append(topk_recall(y, p, k))
         for n in mcfg.budgets:
             values[f"budget_at_{n}"].append(budget_ratio(y, p, n))
-    return {**{name: _nanmean(v) for name, v in values.items()}, "n_snapshots": used}
+    counts = {f"n_{name}": int(np.isfinite(np.asarray(v, dtype=float)).sum()) for name, v in values.items()}
+    return {**{name: _nanmean(v) for name, v in values.items()}, "n_snapshots": used, **counts}
 
 
 def latency_ms(model, df: pd.DataFrame, n: int = 500, repeats: int = 5) -> float:

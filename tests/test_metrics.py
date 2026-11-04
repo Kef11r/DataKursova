@@ -99,3 +99,14 @@ def test_latency_tiles_small_frames():
     assert latency_ms(model, pd.DataFrame({"a": [1, 2, 3]}), n=500, repeats=2) >= 0
     assert set(model.calls) == {500}
     assert np.isnan(latency_ms(model, pd.DataFrame({"a": []})))
+
+
+def test_ranking_metrics_counts_snapshots_per_metric():
+    big = np.arange(1, 13) / 12.0
+    small = np.arange(1, 8) / 8.0  # 7 треків: боєзапас 10 і top-10 recall не визначені
+    df = _snapshots({60.0: big, 120.0: small}, np.r_[big, small])
+    r = ranking_metrics(df, df["pred"], MCFG)
+    assert r["n_snapshots"] == 2
+    assert r["n_budget_at_5"] == 2 and r["n_kendall_tau"] == 2 and r["n_ndcg_at_10"] == 2
+    assert r["n_budget_at_10"] == 1 and r["n_top10_recall"] == 1
+    assert r["budget_at_10"] == pytest.approx(1.0)  # середнє лише по визначених зрізах

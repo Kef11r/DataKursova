@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
+import torch
+
+from airthreat.models.mf import sigma_from_raw
 
 FEATURE_NAMES_UK = {
     "speed_mps": "швидкість",
@@ -24,6 +29,9 @@ UNITS = {
     "speed_mps": "м/с", "altitude_m": "м", "climb_rate_mps": "м/с", "rcs_dbsm": "дБм²", "maneuver_dps": "°/с",
     "track_quality": "", "iff": "", "cpa_km": "км", "ttg_min": "хв", "aspect_deg": "°", "obj_value": "",
 }
+ACTIVE_EPS = 0.01  # терм чи правило активні, якщо їхня належність (сила) на train хоч раз сягає цього порогу
+INACTIVE_LABEL = "неактивний терм"
+CHUNK = 50_000
 # Усі назви входів — жіночого роду, тому й терми узгоджено в жіночому роді.
 LEVEL_TERMS = {2: ("НИЗЬКА", "ВИСОКА"), 3: ("НИЗЬКА", "СЕРЕДНЯ", "ВИСОКА")}
 SIZE_TERMS = {2: ("МАЛА", "ВЕЛИКА"), 3: ("МАЛА", "СЕРЕДНЯ", "ВЕЛИКА")}
@@ -68,41 +76,121 @@ def rules_word(n: int) -> str:
     return "правил"
 
 
-def describe_hier_rules(model) -> str:
-    """Markdown: для кожного блоку — центри термів і всі правила за спаданням висновку."""
+@dataclass
+class BlockActivity:
+    """Активність термів і правил блоку на даних: максимальна належність терма, максимальна нормалізована
+    сила правила, частка рядків, де правило має найбільшу силу в блоці, та назви термів за активними рангами."""
+
+    term_max: list[np.ndarray]
+    term_active: list[np.ndarray]
+    labels: list[list[str]]
+    rule_max: np.ndarray
+    rule_active: np.ndarray
+    dominance: np.ndarray
+
+
+def active_term_labels(input_name: str, centers, active) -> list[str]:
+    """Назви термів входу за рангом центру серед активних термів; неактивним — INACTIVE_LABEL.
+    Якщо активних менше двох, назви беруться за звичайним рангом усіх термів."""
+    centers, active = np.asarray(centers, dtype=float), np.asarray(active, dtype=bool)
+    if active.sum() < 2:
+        raw = term_labels(input_name, centers)
+        return [name if a else INACTIVE_LABEL for name, a in zip(raw, active)]
+    names = term_names(input_name, int(active.sum()))
+    ranks = term_ranks(centers[active])
+    labels, j = [], 0
+    for a in active:
+        labels.append(names[ranks[j]] if a else INACTIVE_LABEL)
+        j += int(a)
+    return labels
+
+
+def block_activity(block, inputs: list[str], x: torch.Tensor, eps: float = ACTIVE_EPS) -> BlockActivity:
+    """Активність термів і правил одного блоку на матриці входів x (B, d)."""
+    n_rules = block.n_rules
+    term_max = [np.zeros(n) for n in block.n_terms]
+    rule_max, wins = np.zeros(n_rules), np.zeros(n_rules)
+    with torch.no_grad():
+        for start in range(0, x.shape[0], CHUNK):
+            part = x[start : start + CHUNK]
+            for d in range(len(block.n_terms)):
+                s = sigma_from_raw(block.raw_sigma[d])
+                mu = torch.exp(-0.5 * ((part[:, d : d + 1] - block.centers[d][None]) / s[None]) ** 2)
+                term_max[d] = np.maximum(term_max[d], mu.max(dim=0).values.numpy().astype(float))
+            fire = block.firing(part)
+            rule_max = np.maximum(rule_max, fire.max(dim=0).values.numpy().astype(float))
+            wins += np.bincount(fire.argmax(dim=1).numpy(), minlength=n_rules)
+    term_active = [m >= eps for m in term_max]
+    labels = [active_term_labels(inp, block.centers[d].detach().numpy().astype(float), term_active[d])
+              for d, inp in enumerate(inputs)]
+    return BlockActivity(term_max, term_active, labels, rule_max, rule_max >= eps, wins / max(x.shape[0], 1))
+
+
+def hier_activity(model, train: pd.DataFrame, eps: float = ACTIVE_EPS) -> dict[str, BlockActivity]:
+    """Активність термів і правил усіх блоків ієрархічної ANFIS на рядках train."""
+    block_in = model.block_inputs(train)
+    return {name: block_activity(model.net.blocks[name], inputs, block_in[name], eps)
+            for name, inputs in model.net.inputs.items()}
+
+
+def describe_hier_rules(model, train: pd.DataFrame) -> str:
+    """Markdown: для кожного блоку — терми входів і активні правила за спаданням висновку; правила, що не
+    активуються на train, — окремим підрозділом. Активність міряється на train (поріг ACTIVE_EPS)."""
     net, pipe = model.net, model.pipeline
+    activity = hier_activity(model, train)
     lines = [
         "# Правила ієрархічної ANFIS",
         "",
-        "Висновок правила — число в [0, 1]. Правила кожного блоку впорядковано за спаданням висновку.",
+        "Висновок правила — число в [0, 1]. Активні правила кожного блоку впорядковано за спаданням висновку.",
         "Центри термів ознак подано у фізичних одиницях, входів-підблоків — у шкалі 0…1.",
         "«≤» і «≥» позначають терм, центр якого після навчання вийшов за межу шкали.",
+        f"Активність міряється на навчальній вибірці (train, {len(train)} рядків): терм активний, якщо його "
+        f"максимальна належність не менша за {ACTIVE_EPS}; правило активне, якщо його нормалізована сила "
+        f"хоч раз сягає {ACTIVE_EPS}. Назви термів дано за рангом центру серед активних термів входу; "
+        f"решта термів позначена «{INACTIVE_LABEL}».",
     ]
     for name, inputs in net.inputs.items():
-        block = net.blocks[name]
+        block, act = net.blocks[name], activity[name]
         out_name = BLOCK_NAMES_UK.get(name, name)
-        labels = []
-        lines += ["", f"## Блок «{out_name}» ({block.n_rules} {rules_word(block.n_rules)})", "", "Терми входів:"]
+        n_dead = int((~act.rule_active).sum())
+        lines += ["", f"## Блок «{out_name}» ({block.n_rules} {rules_word(block.n_rules)}, "
+                      f"з них активних {block.n_rules - n_dead})", "", "Терми входів:"]
         for d, inp in enumerate(inputs):
             centers = block.centers[d].detach().numpy().astype(float)
-            labels.append(term_labels(inp, centers))
             u = np.clip(centers, 0.0, 1.0)
             values = u if inp in net.sub else pipe.inverse(inp, u)
             signs = np.where(centers < 0.0, "≤", np.where(centers > 1.0, "≥", "≈"))
             unit = f", {UNITS[inp]}" if UNITS.get(inp) else ""
-            terms = "; ".join(f"{labels[d][k]} {signs[k]} {_fmt(float(values[k]))}"
-                              for k in np.argsort(centers, kind="stable"))
+            terms = "; ".join(
+                f"{act.labels[d][k]} {signs[k]} {_fmt(float(values[k]))}"
+                + ("" if act.term_active[d][k] else f" (макс. належність {act.term_max[d][k]:.3f})")
+                for k in np.argsort(centers, kind="stable"))
             lines.append(f"- {input_name_uk(inp)}{unit}: {terms}")
+
+        def rule_text(terms) -> str:
+            parts = [f"{input_name_uk(inp)} {act.labels[d][k]}" for d, (inp, k) in enumerate(zip(inputs, terms))]
+            return "ЯКЩО " + " І ".join(parts)
+
+        table = block.rule_table()
+        order = sorted(range(block.n_rules), key=lambda r: -table[r][1])
         lines += ["", "Правила:", ""]
-        table = sorted(block.rule_table(), key=lambda r: -r[1])
-        for i, (terms, value) in enumerate(table, start=1):
-            parts = [f"{input_name_uk(inp)} {labels[d][k]}" for d, (inp, k) in enumerate(zip(inputs, terms))]
-            lines.append(f"{i}. ЯКЩО {' І '.join(parts)}, ТО {out_name} = {value:.2f}")
+        for i, r in enumerate((r for r in order if act.rule_active[r]), start=1):
+            terms, value = table[r]
+            lines.append(f"{i}. {rule_text(terms)}, ТО {out_name} = {value:.2f} "
+                         f"(домінує в {100.0 * act.dominance[r]:.1f} % рядків train)")
+        if n_dead:
+            lines += ["", "Правила, що не активуються на даних train:", "",
+                      f"Таких правил у блоці: {n_dead} з {block.n_rules}.", ""]
+            for r in (r for r in order if not act.rule_active[r]):
+                terms, value = table[r]
+                lines.append(f"- {rule_text(terms)}, ТО {out_name} = {value:.2f} "
+                             f"(макс. сила {act.rule_max[r]:.4f})")
     return "\n".join(lines) + "\n"
 
 
-def write_rules(model, path: Path | str) -> Path:
+def write_rules(model, train: pd.DataFrame, path: Path | str) -> Path:
+    """Записує describe_hier_rules(model, train) у файл path (каталог створюється)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(describe_hier_rules(model), encoding="utf-8")
+    path.write_text(describe_hier_rules(model, train), encoding="utf-8")
     return path

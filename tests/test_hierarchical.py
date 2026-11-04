@@ -60,3 +60,11 @@ def test_hier_save_load_roundtrip(cfg, hier, data, tmp_path):
     hier.save(path)
     again = HierAnfisModel.load(path, cfg)
     np.testing.assert_allclose(again.predict(data[2]), hier.predict(data[2]), atol=1e-6)
+
+
+def test_hier_training_is_deterministic(cfg, data):
+    """Критерій 4: два навчання з нуля на тих самих даних дають побітово однакові прогнози."""
+    train, val, test = data
+    first = HierAnfisModel(fast_cfg(cfg)).fit(train, val).predict(test)
+    second = HierAnfisModel(fast_cfg(cfg)).fit(train, val).predict(test)
+    assert np.array_equal(first, second)

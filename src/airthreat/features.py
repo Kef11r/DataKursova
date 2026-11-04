@@ -11,6 +11,8 @@ from airthreat.geometry import aspect_deg, cpa_tcpa
 
 
 def add_kinematic_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Додає кінематичні ознаки з оцінок трекера (est_vx/vy/vz, est_z, м і м/с): speed_mps — модуль
+    швидкості, altitude_m — висота (не менша за 0), climb_rate_mps — вертикальна швидкість. Повертає копію df."""
     out = df.copy()
     vx, vy, vz = (out[c].to_numpy(dtype=float) for c in ("est_vx", "est_vy", "est_vz"))
     out["speed_mps"] = np.sqrt(vx**2 + vy**2 + vz**2)
@@ -20,6 +22,10 @@ def add_kinematic_features(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def add_geometry_features(df: pd.DataFrame, assets: pd.DataFrame, cand: CandidateConfig) -> pd.DataFrame:
+    """Геометрія відносно об'єкта-кандидата. Для кожного рядка обирається захищений об'єкт із найбільшим
+    балом цінність·exp(−CPA/масштаб)·exp(−TTG/масштаб) (CPA — мінімальна відстань підходу, TTG — час до
+    нього, обмежений ttg_cap_s). Додає cpa_km (км), ttg_min (хв), aspect_deg (° між курсом і напрямком
+    на об'єкт), obj_value і cand_asset_id. Входи — оцінки положення й швидкості в метрах. Повертає копію df."""
     out = df.copy()
     if out.empty:
         for c in GEOMETRY_COLUMNS:
@@ -42,4 +48,5 @@ def add_geometry_features(df: pd.DataFrame, assets: pd.DataFrame, cand: Candidat
 
 
 def add_features(df: pd.DataFrame, assets: pd.DataFrame, cand: CandidateConfig) -> pd.DataFrame:
+    """Усі ознаки моделі: кінематичні (add_kinematic_features) і геометричні (add_geometry_features)."""
     return add_geometry_features(add_kinematic_features(df), assets, cand)

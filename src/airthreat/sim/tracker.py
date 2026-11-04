@@ -52,6 +52,9 @@ class Tracker:
         self.hdg_t = np.full((n, m), np.nan)
 
     def step(self, scan_idx: int, time_s: float, scan: ScanResult) -> pd.DataFrame:
+        """Один крок трекера на скануванні scan_idx у момент time_s (с): прогноз активних треків, оновлення
+        фільтром Калмана за вимірюваннями scan (форма Джозефа), початок/підтвердження/скидання треків,
+        якість треку й оцінка маневру. Повертає таблицю оновлень підтверджених треків (оцінки в СІ)."""
         tc = self.cfg
         det = np.asarray(scan.detected, dtype=bool)
         act = self.status > NONE

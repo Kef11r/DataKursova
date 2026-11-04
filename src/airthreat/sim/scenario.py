@@ -62,6 +62,10 @@ def run_scenario(
     persist_stride: int,
     sensor_factory: SensorFactory | None = None,
 ) -> ScenarioResult:
+    """Один сценарій наближення: план цілей пресету preset_name → істинні траєкторії (політ і балістика) →
+    спостереження сенсором (за замовчуванням РЛС з трекером) → ознаки і мітки загрози для кожного оновлення
+    треку. Лишаються кожне persist_stride-те сканування й оновлення до кінця життя цілі. Усе випадкове
+    виходить із seed (окремі потоки для плану й сенсора), тож результат відтворюваний. Одиниці — СІ."""
     plan_ss, sensor_ss = np.random.SeedSequence(seed).spawn(2)
     assets = asset_table(cfg.assets)
     plans = plan_targets(cfg, preset_name, assets, np.random.default_rng(plan_ss))

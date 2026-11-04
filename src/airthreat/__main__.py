@@ -6,6 +6,8 @@ import argparse
 import sys
 from pathlib import Path
 
+import duckdb
+
 from airthreat.config import Config, load_config
 
 
@@ -56,10 +58,16 @@ def cmd_evaluate(args: argparse.Namespace, cfg: Config) -> None:
 def cmd_rules(args: argparse.Namespace, cfg: Config) -> None:
     from airthreat.models.registry import load_model
     from airthreat.models.rules import write_rules
+    from airthreat.warehouse.etl import connect, load_mart
 
     p = _paths(args)
     model = load_model(p["artifacts"], "hier_anfis", cfg)
-    print(f"правила: {write_rules(model, p['reports'] / 'rules_hier_anfis.md')}")
+    con = connect(p["db"], read_only=True)
+    try:
+        train = load_mart(con, ["train"])
+    finally:
+        con.close()
+    print(f"правила: {write_rules(model, train, p['reports'] / 'rules_hier_anfis.md')}")
 
 
 def cmd_plot_scenario(args: argparse.Namespace, cfg: Config) -> None:
@@ -107,12 +115,58 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _models_error(args: argparse.Namespace) -> str | None:
+    """Повідомлення про невідомі коди моделей у --models або None."""
+    from airthreat.models.registry import MODEL_CLASSES
+
+    codes = [c.strip() for c in (getattr(args, "models", None) or "").split(",") if c.strip()]
+    unknown = [c for c in codes if c not in MODEL_CLASSES]
+    if unknown:
+        return f"невідомі моделі: {', '.join(unknown)}; доступні: {', '.join(MODEL_CLASSES)}"
+    return None
+
+
+def _missing_step(args: argparse.Namespace) -> str | None:
+    """Повідомлення про відсутній вихід попереднього кроку (сирі дані, сховище, модель) або None."""
+    from airthreat.models.registry import MODEL_CLASSES, artifact_path
+
+    p = _paths(args)
+    ds = args.dataset
+    if args.command == "build-dw" and not (p["raw"].is_dir() and any(p["raw"].glob("*.parquet"))):
+        return f"немає сирих даних набору {ds}: спершу виконайте generate --dataset {ds}"
+    if args.command in ("train", "evaluate", "rules", "plot-scenario") and not p["db"].is_file():
+        return f"немає сховища набору {ds}: спершу виконайте build-dw --dataset {ds}"
+    if args.command in ("evaluate", "rules"):
+        needed = ["hier_anfis"] if args.command == "rules" else list(MODEL_CLASSES)
+        if not any(artifact_path(p["artifacts"], c).exists() for c in needed):
+            return f"немає навчених моделей набору {ds}: спершу виконайте train --dataset {ds}"
+        if args.command == "rules" and not artifact_path(p["artifacts"], "hier_anfis").exists():
+            return f"немає навченої hier_anfis набору {ds}: спершу виконайте train --dataset {ds} --models hier_anfis"
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")  # консоль Windows у cp1251 не падає на «≈», «²»
     args = build_parser().parse_args(argv)
-    COMMANDS[args.command](args, load_config(args.config_dir))
+    cfg = load_config(args.config_dir)
+    if args.dataset not in cfg.scenarios.datasets:
+        print(f"невідомий набір даних {args.dataset!r}; доступні: {', '.join(cfg.scenarios.datasets)}",
+              file=sys.stderr)
+        return 1
+    error = _models_error(args)
+    if error:
+        print(error, file=sys.stderr)
+        return 1
+    try:
+        COMMANDS[args.command](args, cfg)
+    except (FileNotFoundError, duckdb.IOException):
+        hint = _missing_step(args)  # лише помилки «немає виходу попереднього кроку»; решту не ковтаємо
+        if hint is None:
+            raise
+        print(hint, file=sys.stderr)
+        return 1
     return 0
 
 

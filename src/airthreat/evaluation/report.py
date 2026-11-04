@@ -34,6 +34,23 @@ def _cell(v, digits: int = 3) -> str:
     return f"{v:.{digits}f}"
 
 
+def _snapshot_counts_lines(part: pd.DataFrame, titles: dict[str, str]) -> list[str]:
+    """Скільки зрізів використала кожна метрика черги; діапазон, якщо число різниться між моделями."""
+    items, differs = [], False
+    for col, title in titles.items():
+        if f"n_{col}" not in part.columns:
+            continue
+        lo, hi = int(part[f"n_{col}"].min()), int(part[f"n_{col}"].max())
+        differs |= lo != hi
+        items.append(f"{title} — {lo}" if lo == hi else f"{title} — від {lo} до {hi}")
+    if not items:
+        return []
+    line = "Зрізів, у яких метрика визначена: " + "; ".join(items) + "."
+    if differs:
+        line += " Число зрізів різниться між моделями (наприклад, τ Кендалла не визначений для сталого прогнозу)."
+    return [line, ""]
+
+
 def metrics_markdown(metrics: pd.DataFrame, mcfg: MetricsConfig) -> str:
     """Таблиці метрик українською за розбиттями (test, ood, val); «—» — метрика не визначена."""
     k = mcfg.ndcg_k
@@ -45,6 +62,7 @@ def metrics_markdown(metrics: pd.DataFrame, mcfg: MetricsConfig) -> str:
     cols = ["mae", "rmse", "level_accuracy", "macro_f1", "recall_critical", *ranking_metric_names(mcfg),
             "latency_ms", "n_params", "n_rules"]
     out = ["# Метрики моделей", ""]
+    count_titles = {c: titles[c] for c in ranking_metric_names(mcfg)}
     for split in REPORT_ORDER:
         part = metrics[metrics["split"] == split]
         if part.empty:
@@ -52,6 +70,7 @@ def metrics_markdown(metrics: pd.DataFrame, mcfg: MetricsConfig) -> str:
         out += [f"## {SPLIT_TITLES[split]}", "",
                 f"Рядків: {int(part['n_rows'].iloc[0])}; зрізів ситуації для метрик черги: "
                 f"{int(part['n_snapshots'].iloc[0])}.", "",
+                *_snapshot_counts_lines(part, count_titles),
                 "| Модель | " + " | ".join(titles[c] for c in cols) + " |",
                 "|---|" + "---|" * len(cols)]
         for row in part.itertuples(index=False):
@@ -62,6 +81,7 @@ def metrics_markdown(metrics: pd.DataFrame, mcfg: MetricsConfig) -> str:
         if len(acc) and np.isfinite(acc.iloc[0]):
             out += ["", f"Точність класу цілі (двоетапна модель): {acc.iloc[0]:.3f}."]
         out.append("")
+    out += ["Для GBM у стовпці «Параметрів» — кількість вузлів дерев.", ""]
     return "\n".join(out)
 
 
@@ -75,6 +95,7 @@ def evaluate(cfg: Config, db_path: Path | str, artifacts_dir: Path | str, report
     con = connect(db_path, read_only=True)
     try:
         mart = load_mart(con, list(EVAL_SPLITS))
+        train = load_mart(con, ["train"])
         models = con.execute("SELECT model_key, code, n_params, n_rules FROM dim_model ORDER BY model_key").df()
         preds = con.execute("SELECT model_key, update_key, threat_pred, level_pred FROM fact_prediction").df()
     finally:
@@ -114,7 +135,8 @@ def evaluate(cfg: Config, db_path: Path | str, artifacts_dir: Path | str, report
         if series:
             plot_threat_timelines(mart.loc[test_mask], series, figures / "threat_timelines.png")
     if "hier_anfis" in threat_by_model:
-        plot_membership_functions(load_model(artifacts_dir, "hier_anfis", cfg), figures / "hier_membership.png")
+        plot_membership_functions(load_model(artifacts_dir, "hier_anfis", cfg), train,
+                                  figures / "hier_membership.png")
     return metrics
 
 

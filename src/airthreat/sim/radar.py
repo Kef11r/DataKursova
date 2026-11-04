@@ -71,6 +71,10 @@ class RadarModel:
         self.rng = rng
 
     def scan(self, x, y, z, rcs_mean_dbsm, iff_prob) -> ScanResult:
+        """Одне сканування N цілей за істинними координатами x, y, z (м; радар у початку), середньою ЕПР
+        (дБм²) і ймовірністю відповіді «свій». Повертає ScanResult: видимість (радіогоризонт, межі дальності
+        й висот), факт виявлення (ймовірність за Swerling I), зашумлені дальність, азимут, кут місця й ЕПР
+        (NaN, якщо ціль не виявлено), їхнє декартове подання з коваріацією та відповідь IFF."""
         radar, rng = self.radar, self.rng
         x, y, z = (np.asarray(v, dtype=float) for v in (x, y, z))
         n = x.size

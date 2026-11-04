@@ -27,6 +27,7 @@ AXIS = "#c3c2b7"
 SERIES = ["#2a78d6", "#eb6834", "#1baf7a"]  # синій, помаранчевий, бірюзовий
 LINE_W = 1.6
 DPI = 150
+PRINT_WIDTH = 7.0  # дюймів: ширина рисунка = ширина тексту записки (18 см), тож текст ≥ 8 pt лишається таким у друці
 
 MODEL_LABELS = {
     "heuristic": "Евристика", "mamdani": "Мамдані", "mlp": "MLP", "gbm": "GBM",
@@ -44,7 +45,7 @@ MAP_GROUPS = [  # (родини, підпис, колір) — три групи
 ]
 TERM_COLORS = {"low": SERIES[0], "mid": SERIES[1], "high": SERIES[2]}
 TERM_LEGEND = {"low": "нижній терм (низька, мала)", "mid": "середній терм (середня)",
-               "high": "верхній терм (висока, велика)"}
+               "high": "верхній терм (висока, велика)", "inactive": "неактивний терм"}
 MIN_EXAMPLE_ROWS = 8  # коротший трек не дає видимої лінії на графіку часових рядів
 GAP_FACTOR = 2.0  # крок часу, більший за GAP_FACTOR × медіанний, — трек втрачено: лінію розриваємо
 
@@ -83,15 +84,16 @@ def _suptitle(fig, text: str) -> None:
 
 def plot_model_comparison(metrics: pd.DataFrame, path: Path | str, split: str = "test",
                           highlight: str = "hier_anfis") -> Path:
-    """Панель на кожен «боєзапас N»: стовпці за спаданням, виділена модель — синя й підписана жирним.
-    Боєзапас без жодного визначеного значення (усі зрізи мали ≤ N треків) пропускається."""
+    """Панель на кожен «боєзапас N» (панелі одна під одною, ширина рисунка — ширина тексту записки): стовпці
+    за спаданням, виділена модель — синя й підписана жирним. Боєзапас без жодного визначеного значення
+    (усі зрізи мали ≤ N треків) пропускається."""
     data = metrics[metrics["split"] == split]
     budget_cols = [c for c in metrics.columns if c.startswith("budget_at_") and data[c].notna().any()]
-    fig, axes = _figure(1, max(1, len(budget_cols)), (4.4 * max(1, len(budget_cols)), 3.6))
+    fig, axes = _figure(max(1, len(budget_cols)), 1, (PRINT_WIDTH, 2.6 * max(1, len(budget_cols)) + 0.7))
     if not budget_cols:
         axes[0, 0].text(0.5, 0.5, "у зрізах ситуації замало треків для метрики «боєзапас»", ha="center",
                         va="center", fontsize=9, color=INK_2, transform=axes[0, 0].transAxes)
-    for ax, col in zip(axes[0], budget_cols):
+    for ax, col in zip(axes[:, 0], budget_cols):
         d = data[["model", col]].dropna().sort_values(col, kind="stable")
         y = np.arange(len(d))
         ax.barh(y, d[col], height=0.42, color=[SERIES[0] if m == highlight else AXIS for m in d["model"]])
@@ -104,7 +106,7 @@ def plot_model_comparison(metrics: pd.DataFrame, path: Path | str, split: str = 
                 tick.set_color(INK)
         ax.set_xlim(0, 1.12)
         ax.grid(axis="y", visible=False)
-        ax.set_title(f"Боєзапас {col.removeprefix('budget_at_')} перехоплювачів", fontsize=10, loc="left")
+        ax.set_title(f"Боєзапас {col.removeprefix('budget_at_')} перехоплювачів", fontsize=9, loc="left")
         ax.set_xlabel("сумарна загроза обраних цілей / оптимум", fontsize=8, color=INK_2)
     _suptitle(fig, f"{SPLIT_LABELS.get(split, split)}: синім — {MODEL_LABELS.get(highlight, highlight)}")
     fig.tight_layout()
@@ -151,7 +153,7 @@ def plot_threat_timelines(df: pd.DataFrame, preds: Mapping[str, np.ndarray], pat
     examples = pick_example_targets(df, n)
     ncols = 2
     nrows = max(1, int(np.ceil(len(examples) / ncols)))
-    fig, axes = _figure(nrows, ncols, (9.0, 2.8 * nrows))
+    fig, axes = _figure(nrows, ncols, (PRINT_WIDTH, 2.5 * nrows))
     for ax in axes.flat[len(examples):]:
         ax.set_visible(False)
     for ax, (sid, tid) in zip(axes.flat, examples):
@@ -191,49 +193,63 @@ def _term_role(rank: int, n: int) -> str:
     return "low" if rank == 0 else "high" if rank == n - 1 else "mid"
 
 
-def plot_membership_functions(model, path: Path | str) -> Path:
-    """Гаусові ФН термів ієрархічної ANFIS на входах-ознаках підблоків. Вісь — шкала [0, 1] з підписами
-    у фізичних одиницях; колір — роль терма за положенням центру (нижній, середній, верхній), її пояснює
-    легенда. Назви термів біля вершин не підписуємо: близькі центри дають накладання написів."""
+def plot_membership_functions(model, train: pd.DataFrame, path: Path | str) -> Path:
+    """Гаусові ФН термів ієрархічної ANFIS на входах-ознаках підблоків (сітка 3 стовпці, 7 дюймів завширшки).
+    Вісь — шкала [0, 1] з підписами у фізичних одиницях. Колір — роль активного терма за рангом центру
+    серед активних термів (та сама, що в назвах правил), пояснює її легенда у вільній комірці сітки.
+    Терми, що не активуються на train (максимум належності < ACTIVE_EPS), — сірим штрихом."""
     from airthreat.models.mf import sigma_from_raw
-    from airthreat.models.rules import FEATURE_NAMES_UK, UNITS, term_ranks
+    from airthreat.models.rules import FEATURE_NAMES_UK, UNITS, hier_activity, term_ranks
 
     net, pipe = model.net, model.pipeline
+    activity = hier_activity(model, train)
     panels = [(block, f, d) for block in net.sub for d, f in enumerate(net.inputs[block])]
-    ncols = 5
-    nrows = max(1, int(np.ceil(len(panels) / ncols)))
-    fig, axes = _figure(nrows, ncols, (13.0, 2.7 * nrows))
-    for ax in axes.flat[len(panels):]:
+    ncols = 3
+    nrows = max(1, int(np.ceil((len(panels) + 1) / ncols)))  # +1: комірка для легенди
+    fig, axes = _figure(nrows, ncols, (PRINT_WIDTH, 2.05 * nrows + 0.5))
+    for ax in axes.flat[len(panels) + 1:]:
         ax.set_visible(False)
+    legend_ax = axes.flat[len(panels)]
+    legend_ax.axis("off")
     u = np.linspace(0.0, 1.0, 201)
     seen: dict[str, object] = {}
     for ax, (block, feature, d) in zip(axes.flat, panels):
         b = net.blocks[block]
         centers = b.centers[d].detach().numpy().astype(float)
         sigmas = sigma_from_raw(b.raw_sigma[d]).detach().numpy().astype(float)
-        for c, s, rank in zip(centers, sigmas, term_ranks(centers)):
-            role = _term_role(int(rank), len(centers))
-            (line,) = ax.plot(u, np.exp(-0.5 * ((u - c) / s) ** 2), color=TERM_COLORS[role], lw=LINE_W)
-            seen.setdefault(role, line)
+        active = activity[block].term_active[d]
+        ranks = term_ranks(centers[active]) if active.any() else np.array([], dtype=int)
+        j_act = 0
+        for c, s_, is_active in zip(centers, sigmas, active):
+            y = np.exp(-0.5 * ((u - c) / s_) ** 2)
+            if is_active:
+                role = _term_role(int(ranks[j_act]), len(ranks)) if len(ranks) > 1 else "mid"
+                j_act += 1
+                (line,) = ax.plot(u, y, color=TERM_COLORS[role], lw=LINE_W)
+                seen.setdefault(role, line)
+            else:
+                (line,) = ax.plot(u, y, color=MUTED, lw=LINE_W, ls="--")
+                seen.setdefault("inactive", line)
         ticks = np.array([0.0, 0.5, 1.0])
         ax.set_xticks(ticks, [short_number(v) for v in pipe.inverse(feature, ticks)])
         ax.set_xlim(0, 1)
         ax.set_ylim(0, 1.05)
         ax.set_yticks([0, 0.5, 1])
         unit = f", {UNITS[feature]}" if UNITS.get(feature) else ""
-        ax.set_title(textwrap.fill(f"{FEATURE_NAMES_UK[feature]}{unit}", 28), fontsize=8, loc="left")
-    roles = [r for r in ("low", "mid", "high") if r in seen]
-    fig.legend([seen[r] for r in roles], [TERM_LEGEND[r] for r in roles], loc="upper right", frameon=False,
-               fontsize=8, ncols=len(roles), labelcolor=INK_2)
+        ax.set_title(textwrap.fill(f"{FEATURE_NAMES_UK[feature]}{unit}", 30), fontsize=9, loc="left")
+    roles = [r for r in ("low", "mid", "high", "inactive") if r in seen]
+    legend_ax.legend([seen[r] for r in roles], [TERM_LEGEND[r] for r in roles], loc="center left", frameon=False,
+                     fontsize=8, labelcolor=INK_2, title="Терми", title_fontsize=9, alignment="left")
+    legend_ax.get_legend().get_title().set_color(INK)
     _suptitle(fig, "Функції належності ієрархічної ANFIS після навчання")
-    fig.tight_layout(rect=(0, 0, 1, 0.94))
+    fig.tight_layout(rect=(0, 0, 1, 0.96))
     return _save(fig, path)
 
 
 def plot_scenario_map(truth: pd.DataFrame, assets: pd.DataFrame, path: Path | str, title: str) -> Path:
     """Траєкторії цілей сценарію (x, y, км) трьома групами родин; квадрати — захищені об'єкти
     з номерами asset_id; трикутник — РЛС у початку координат."""
-    fig, axes = _figure(1, 1, (7.0, 7.0))
+    fig, axes = _figure(1, 1, (PRINT_WIDTH, 6.6))
     ax = axes[0, 0]
     for families, label, color in MAP_GROUPS:
         part = truth[truth["family"].isin(families)]
@@ -243,7 +259,7 @@ def plot_scenario_map(truth: pd.DataFrame, assets: pd.DataFrame, path: Path | st
                label="захищені об'єкти (номер за таблицею об'єктів)")
     for row in assets.itertuples(index=False):
         ax.annotate(str(row.asset_id), (row.x_m / 1000.0, row.y_m / 1000.0), xytext=(3, 3),
-                    textcoords="offset points", fontsize=6, color=INK_2)
+                    textcoords="offset points", fontsize=8, color=INK_2)
     ax.scatter([0], [0], marker="^", s=60, color=INK, zorder=4, label="РЛС")
     ax.set_aspect("equal", adjustable="datalim")
     ax.set_xlabel("x (схід), км", fontsize=8, color=INK_2)

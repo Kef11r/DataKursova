@@ -170,7 +170,9 @@ def test_metrics_markdown_states_snapshot_count_per_metric_and_gbm_note(cfg):
     line = next(s for s in text.splitlines() if s.startswith("Зрізів, у яких метрика визначена"))
     assert "Kendall τ — від 0 до 20" in line and "NDCG@10 — 20" in line and "Боєзапас 10 — 15" in line
     assert "Число зрізів різниться між моделями" in line
-    assert "Для GBM у стовпці «Параметрів» — кількість вузлів дерев." in text
+    assert "Для GBM у стовпці «Параметрів» — кількість вузлів дерев." not in text  # рядка GBM у таблиці немає
+    with_gbm = metrics_markdown(pd.DataFrame([*rows, {**base, "model": "gbm"}]), cfg.experiment.metrics)
+    assert "Для GBM у стовпці «Параметрів» — кількість вузлів дерев." in with_gbm
 
 
 def _map_inputs():

@@ -2,8 +2,9 @@
 і прості методи, наскільки стійка перевага ієрархічної ANFIS (критерій успіху 1).
 
 Запуск: .venv/Scripts/python.exe scripts/baselines_check.py --dataset full
-Лише читає сховище (прогнози всіх моделей уже записані командою train) і нічого не навчає. Усі числа,
-які цитує reports/<dataset>/summary.md, відтворюються цим скриптом або командою evaluate.
+Лише читає сховище (прогнози всіх моделей уже записані командою train) і нічого не навчає. Скрипт відтворює
+числа reports/<dataset>/baselines.md. Решта чисел summary.md — з evaluate (metrics.md), rules (rules_hier_anfis.md),
+scripts/xanfis_check.py (xanfis_check.md) і з лічильників сховища.
 Результат: reports/<dataset>/baselines.md.
 """
 
@@ -108,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     part = {s: mart.loc[mask[s]] for s in SPLITS}
     train_mean = float(train[LABEL_COLUMN].mean())
 
-    out = [f"# Базові рівні і розкид: набір {args.dataset}", "",
+    out = [f"# Базові рівні й розкид: набір {args.dataset}", "",
            "Усі числа обчислено зі сховища за прогнозами, записаними командою train; нічого не навчалося.", ""]
 
     out += ["## 1. Сталі прогнози", "",
@@ -128,14 +129,17 @@ def main(argv: list[str] | None = None) -> int:
     out += ["## 2. Випадковий порядок у чергах", "",
             "Метрики черги стійкі до нічиїх: сталий прогноз дає рівно очікуване значення випадкового порядку, "
             "тому `ranking_metrics` зі сталим прогнозом і є базовим рівнем випадкового вибору.", ""]
-    rows = []
-    for s in SPLITS:
-        r = ranking_metrics(part[s], np.zeros(len(part[s])), mcfg)
-        rows.append([s, *[_f(r[n]) for n in names], str(r["n_snapshots"])])
+    rows, counts = [], []
     titles = [n.replace("kendall_tau", "Kendall τ").replace("ndcg_at_", "NDCG@").replace("top", "Top-")
               .replace("_recall", " recall").replace("budget_at_", "Боєзапас ") for n in names]
-    out += _table(["Вибірка", *titles, "Зрізів"], rows)
-    out += ["«—»: Kendall τ для сталого прогнозу не визначений.", ""]
+    for s in SPLITS:
+        r = ranking_metrics(part[s], np.zeros(len(part[s])), mcfg)
+        rows.append([s, *[_f(r[n]) for n in names]])
+        shown = "; ".join(f"{t} — {r[f'n_{n}']}" for n, t in zip(names, titles) if n != "kendall_tau")
+        counts.append(f"- Зрізів, у яких метрика визначена ({s}): {shown}.")
+    out += _table(["Вибірка", *titles], rows)
+    out += ["«—»: Kendall τ для сталого прогнозу не визначений, тому його лічильник зрізів не наведено. "
+            "Метрики визначені не в усіх зрізах (як і в metrics.md):", "", *counts, ""]
 
     out += ["## 3. Перемоги за сценаріями на test", "",
             "Метрика сценарію — середнє по його зрізах; «виграно» — ієрархічна ANFIS вища за суперника "

@@ -81,7 +81,8 @@ def metrics_markdown(metrics: pd.DataFrame, mcfg: MetricsConfig) -> str:
         if len(acc) and np.isfinite(acc.iloc[0]):
             out += ["", f"Точність класу цілі (двоетапна модель): {acc.iloc[0]:.3f}."]
         out.append("")
-    out += ["Для GBM у стовпці «Параметрів» — кількість вузлів дерев.", ""]
+    if (metrics["model"] == "gbm").any():
+        out += ["Для GBM у стовпці «Параметрів» — кількість вузлів дерев.", ""]
     return "\n".join(out)
 
 

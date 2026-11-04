@@ -17,6 +17,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
+from matplotlib.patheffects import withStroke  # noqa: E402
 
 SURFACE = "#fcfcfb"
 INK = "#0b0b0b"
@@ -252,6 +253,7 @@ LABEL_RADII_PT = (3.0, 12.0, 22.0, 34.0, 48.0, 64.0)  # відстань під�
 LABEL_DIRECTIONS = ((1, 1), (-1, 1), (1, -1), (-1, -1), (1, 0), (-1, 0), (0, 1), (0, -1))  # порядок спроб: NE, NW, SE, SW, E, W, N, S
 LABEL_MARGIN_PT = 2.0  # зазор між підписом і чужими маркерами, підписами, легендою, краєм осей
 ASSET_MARKER_S, RADAR_MARKER_S = 18, 60  # площі маркерів scatter, пт²
+LEADER_LW_PT, LEADER_HALO_PT = 0.8, 2.5  # товщина виноски й ореолу кольору тла під нею, пт
 
 
 def _inflate(box, d: float):
@@ -262,18 +264,40 @@ def _overlap_area(a, b) -> float:
     return max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
 
 
+def segment_hits_box(p0, p1, box) -> bool:
+    """Чи перетинає відрізок p0–p1 прямокутник box = (x0, y0, x1, y1) (алгоритм Ліанга — Барскі)."""
+    t0, t1 = 0.0, 1.0
+    dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+    for d, lo, hi, o in ((dx, box[0], box[2], p0[0]), (dy, box[1], box[3], p0[1])):
+        if d == 0.0:
+            if o < lo or o > hi:
+                return False
+            continue
+        ta, tb = (lo - o) / d, (hi - o) / d
+        t0, t1 = max(t0, min(ta, tb)), min(t1, max(ta, tb))
+        if t0 > t1:
+            return False
+    return True
+
+
 def _place_asset_labels(fig, ax, assets: pd.DataFrame, obstacles: list) -> None:
     """Підписує номери об'єктів так, щоб підписи не накладалися на маркери, одне на одного, легенду та край осей.
     Для кожного об'єкта за фіксованим порядком перебираються зсуви (LABEL_RADII_PT × LABEL_DIRECTIONS), береться
-    перший без перетинів (інакше — з найменшим перекриттям); далекий підпис з'єднано тонкою виноскою.
-    Детермінований: той самий вхід дає той самий рисунок."""
+    перший без перетинів (інакше — з найменшим штрафом); далекий підпис з'єднано виноскою, яка не має перетинати
+    чужі підписи, маркери (obstacles[:n_markers]) і раніше проведені виноски. Детермінований."""
     fig.canvas.draw()
     renderer = fig.canvas.get_renderer()
     px = fig.dpi / 72.0
     margin = LABEL_MARGIN_PT * px
     inner = ax.get_window_extent(renderer).extents
+    n_marks = len(assets) + 1  # маркери об'єктів і РЛС стоять першими в obstacles
+    marks = obstacles[:n_marks]
     taken = list(obstacles)
-    for row in assets.sort_values("asset_id").itertuples(index=False):
+    centers = ax.transData.transform(np.column_stack([assets["x_m"] / 1000.0, assets["y_m"] / 1000.0]))
+    own_box = {int(a): marks[i] for i, a in enumerate(assets["asset_id"])}
+    leaders: list[tuple] = []  # (початок, кінець) уже проведених виносок у пікселях
+    placed: list[tuple] = []  # прямокутники вже розставлених підписів
+    for row, c in zip(assets.itertuples(index=False), centers):
         xy = (row.x_m / 1000.0, row.y_m / 1000.0)
         ann = ax.annotate(str(row.asset_id), xy, xytext=(0, 0), textcoords="offset points", fontsize=8, color=INK,
                           zorder=5, bbox={"boxstyle": "round,pad=0.1", "fc": SURFACE, "ec": "none", "alpha": 0.85})
@@ -287,20 +311,29 @@ def _place_asset_labels(fig, ax, assets: pd.DataFrame, obstacles: list) -> None:
                 box = _inflate(tuple(ann.get_window_extent(renderer).extents), margin)
                 cost = sum(_overlap_area(box, o) for o in taken)
                 cost += 1e6 * max(0.0, inner[0] - box[0], inner[1] - box[1], box[2] - inner[2], box[3] - inner[3])
+                start = (c[0] + dx * k * px, c[1] + dy * k * px)
+                if r > LABEL_RADII_PT[0]:  # виноска: не через чужі маркери й підписи
+                    cost += 1e4 * sum(segment_hits_box(start, c, m) for m in marks if m is not own_box[int(row.asset_id)])
+                    cost += 1e4 * sum(segment_hits_box(start, c, b) for b in placed)
+                cost += 1e4 * sum(segment_hits_box(a0, a1, box) for a0, a1 in leaders)
                 if cost < best_cost:
-                    best, best_cost = ((dx * k, dy * k), ann.get_ha(), ann.get_va(), r, box), cost
+                    best, best_cost = ((dx * k, dy * k), ann.get_ha(), ann.get_va(), r, box, start), cost
                 if cost == 0.0:
                     break
             if best_cost == 0.0:
                 break
-        offset, ha, va, r, box = best
+        offset, ha, va, r, box, start = best
         ann.set_position(offset)
         ann.set_ha(ha)
         ann.set_va(va)
         taken.append(box)
-        if r > LABEL_RADII_PT[0]:  # тонка виноска від кута (краю) підпису до маркера
-            ax.annotate("", xy, xytext=offset, textcoords="offset points", zorder=4,
-                        arrowprops={"arrowstyle": "-", "color": INK_2, "lw": 0.6, "shrinkA": 0, "shrinkB": 3})
+        placed.append(box)
+        if r > LABEL_RADII_PT[0]:  # виноска від кута (краю) підпису до маркера: чорнила з ореолом кольору тла
+            leaders.append((start, tuple(c)))
+            leader = ax.annotate("", xy, xytext=offset, textcoords="offset points", zorder=4,
+                                 arrowprops={"arrowstyle": "-", "color": INK, "lw": LEADER_LW_PT,
+                                             "shrinkA": 0, "shrinkB": 3})
+            leader.arrow_patch.set_path_effects([withStroke(linewidth=LEADER_HALO_PT, foreground=SURFACE)])
 
 
 def draw_scenario_map(truth: pd.DataFrame, assets: pd.DataFrame, title: str):

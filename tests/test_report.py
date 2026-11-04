@@ -12,7 +12,8 @@ import torch
 from airthreat.__main__ import main
 from airthreat.config import load_config
 from airthreat.evaluation.plots import (
-    DPI, break_gaps, draw_scenario_map, pick_example_targets, plot_model_comparison, plot_scenario_map, short_number,
+    DPI, break_gaps, draw_scenario_map, pick_example_targets, plot_model_comparison, plot_scenario_map, segment_hits_box,
+    short_number,
 )
 from airthreat.evaluation.report import evaluate, metrics_markdown
 from airthreat.models.hierarchical import HierAnfisModel
@@ -227,6 +228,21 @@ def test_scenario_map_asset_labels_are_legible_and_do_not_collide():
                 assert not _overlap(box, mbox), f"підпис {a} накриває {name}"
             for lbox in legends:
                 assert not _overlap(box, lbox), f"підпис {a} накриває легенду"
+        # виноски (анотації без тексту): відрізок «кут підпису → маркер» не перетинає чужі підписи й маркери
+        leaders = [t for t in ax.texts if not t.get_text() and t.arrow_patch is not None]
+        assert leaders and all(t.arrow_patch.get_edgecolor()[:3] == (11 / 255, 11 / 255, 11 / 255) for t in leaders)
+        assert all(t.arrow_patch.get_linewidth() == 0.8 and t.arrow_patch.get_path_effects() for t in leaders)  # з ореолом
+        for t in leaders:
+            end = ax.transData.transform(t.xy)
+            start = (end[0] + t.xyann[0] * px, end[1] + t.xyann[1] * px)
+            own = [n for n, m in markers if _overlap(_box(end, 0.1), m)]
+            assert len(own) == 1
+            for n, m in markers:
+                if n != own[0]:
+                    assert not segment_hits_box(start, end, m), f"виноска {own[0]} перетинає {n}"
+            for name, lbox in labels.items():
+                if not (lbox[0] - 1 <= start[0] <= lbox[2] + 1 and lbox[1] - 1 <= start[1] <= lbox[3] + 1):  # не свій підпис
+                    assert not segment_hits_box(start, end, lbox), f"виноска {own[0]} перетинає підпис {name}"
     finally:
         plt.close(fig)
 

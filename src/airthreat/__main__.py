@@ -24,7 +24,17 @@ def cmd_generate(args: argparse.Namespace, cfg: Config) -> None:
     print(f"сирі дані: {generate_dataset(cfg, args.dataset, Path(args.raw_dir))}")
 
 
-COMMANDS = {"generate": cmd_generate}
+def cmd_build_dw(args: argparse.Namespace, cfg: Config) -> None:
+    from airthreat.warehouse.etl import build_warehouse
+
+    p = _paths(args)
+    counts = build_warehouse(p["raw"], p["db"])
+    print(f"сховище: {p['db']}")
+    for table, n in counts.items():
+        print(f"  {table}: {n}")
+
+
+COMMANDS = {"generate": cmd_generate, "build-dw": cmd_build_dw}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -38,6 +48,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m airthreat", description="Пріоритезація повітряних цілей РЛС")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("generate", parents=[common], help="згенерувати сирий набір даних (Parquet)")
+    sub.add_parser("build-dw", parents=[common], help="зібрати сховище DuckDB (зірка) із сирого шару")
     return parser
 
 

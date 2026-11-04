@@ -1,0 +1,92 @@
+import pandas as pd
+import pytest
+
+from airthreat.columns import FEATURE_COLUMNS
+from airthreat.warehouse.etl import (
+    QUERY_DIR, build_warehouse, connect, load_mart, register_model, run_query_file, write_predictions,
+)
+
+
+def _count(con, sql):
+    return con.execute(sql).fetchall()[0][0]
+
+
+def test_counts_match_raw(smoke_raw, smoke_dw):
+    con = connect(smoke_dw, read_only=True)
+    try:
+        n = lambda t: _count(con, f"SELECT count(*) FROM {t}")
+        assert n("dim_scenario") == len(pd.read_parquet(smoke_raw / "scenarios.parquet"))
+        assert n("dim_target") == len(pd.read_parquet(smoke_raw / "targets"))
+        assert n("fact_track_update") == len(pd.read_parquet(smoke_raw / "track_updates"))
+        assert n("fact_truth_point") == len(pd.read_parquet(smoke_raw / "truth"))
+        assert (n("dim_asset"), n("dim_asset_type"), n("dim_target_class")) == (12, 6, 7)
+        assert n("mart_training_set") == n("fact_track_update")
+    finally:
+        con.close()
+
+
+def test_build_returns_counts(smoke_raw, tmp_path):
+    counts = build_warehouse(smoke_raw, tmp_path / "x.duckdb")
+    assert counts["dim_target"] == len(pd.read_parquet(smoke_raw / "targets"))
+    assert {"dim_target", "fact_track_update", "fact_truth_point"} <= set(counts)
+
+
+def test_no_orphans(smoke_dw):
+    con = connect(smoke_dw, read_only=True)
+    try:
+        assert _count(con, "SELECT count(*) FROM fact_track_update f LEFT JOIN dim_target t "
+                           "ON t.target_key = f.target_key WHERE t.target_key IS NULL") == 0
+        assert _count(con, "SELECT count(*) FROM dim_target t LEFT JOIN dim_scenario s "
+                           "ON s.scenario_key = t.scenario_key WHERE s.scenario_key IS NULL") == 0
+        assert _count(con, "SELECT count(*) FROM dim_target t JOIN dim_target_class c ON c.class_key = t.class_key "
+                           "WHERE (t.true_asset_key IS NULL) <> (c.family = 'friendly')") == 0
+        # цілі без жодного рядка треку лишаються у вимірі (Review Focus 2)
+        assert _count(con, "SELECT count(*) FROM dim_target") >= _count(
+            con, "SELECT count(DISTINCT target_key) FROM fact_track_update")
+    finally:
+        con.close()
+
+
+def test_mart_has_features_and_split(smoke_dw):
+    con = connect(smoke_dw, read_only=True)
+    try:
+        df = load_mart(con, ["train"])
+    finally:
+        con.close()
+    assert set(FEATURE_COLUMNS) <= set(df.columns)
+    assert set(df.split) == {"train"} and len(df) > 0
+    assert df.update_key.is_monotonic_increasing
+    assert df[FEATURE_COLUMNS].notna().all().all()
+
+
+def test_query_files_present():
+    assert len(list(QUERY_DIR.glob("*.sql"))) == 6
+
+
+@pytest.mark.parametrize("name", sorted(p.name for p in QUERY_DIR.glob("*.sql")))
+def test_olap_queries_run(smoke_dw, name):
+    con = connect(smoke_dw, read_only=True)
+    try:
+        df = run_query_file(con, name)
+    finally:
+        con.close()
+    assert isinstance(df, pd.DataFrame)
+    if not name.startswith("06"):
+        assert len(df) > 0
+
+
+def test_register_model_replaces_predictions(smoke_dw_copy):
+    con = connect(smoke_dw_copy)
+    try:
+        keys = con.execute("SELECT update_key FROM fact_track_update ORDER BY update_key LIMIT 50").df().update_key
+        k1 = register_model(con, "dummy", "Тест", "baseline", 0, 0)
+        write_predictions(con, k1, keys, [0.5] * 50, [2] * 50)
+        k2 = register_model(con, "dummy", "Тест 2", "baseline", 1, 0)
+        assert k1 == k2
+        assert _count(con, "SELECT count(*) FROM fact_prediction") == 0
+        write_predictions(con, k2, keys, [0.1] * 50, [0] * 50)
+        q = run_query_file(con, "06_model_quality.sql")
+        assert set(q.model) == {"dummy"} and q.n_updates.sum() == 50
+        assert con.execute("SELECT name_uk FROM dim_model").fetchall()[0][0] == "Тест 2"
+    finally:
+        con.close()

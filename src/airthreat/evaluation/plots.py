@@ -73,7 +73,7 @@ def _figure(nrows: int, ncols: int, size: tuple[float, float]):
 def _save(fig, path: Path | str) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path, dpi=DPI, facecolor=SURFACE, bbox_inches="tight")
+    fig.savefig(path, dpi=DPI, facecolor=SURFACE)  # без bbox_inches="tight": ширина рисунка рівно PRINT_WIDTH
     plt.close(fig)
     return path
 
@@ -206,7 +206,7 @@ def plot_membership_functions(model, train: pd.DataFrame, path: Path | str) -> P
     panels = [(block, f, d) for block in net.sub for d, f in enumerate(net.inputs[block])]
     ncols = 3
     nrows = max(1, int(np.ceil((len(panels) + 1) / ncols)))  # +1: комірка для легенди
-    fig, axes = _figure(nrows, ncols, (PRINT_WIDTH, 2.05 * nrows + 0.5))
+    fig, axes = _figure(nrows, ncols, (PRINT_WIDTH, 1.75 * nrows + 0.5))
     for ax in axes.flat[len(panels) + 1:]:
         ax.set_visible(False)
     legend_ax = axes.flat[len(panels)]
@@ -218,12 +218,14 @@ def plot_membership_functions(model, train: pd.DataFrame, path: Path | str) -> P
         centers = b.centers[d].detach().numpy().astype(float)
         sigmas = sigma_from_raw(b.raw_sigma[d]).detach().numpy().astype(float)
         active = activity[block].term_active[d]
-        ranks = term_ranks(centers[active]) if active.any() else np.array([], dtype=int)
+        # як і в назвах правил: ранг серед активних термів, а якщо їх менше двох — ранг серед усіх термів
+        ranks = term_ranks(centers[active]) if active.sum() > 1 else term_ranks(centers)[active]
+        n_ranked = int(active.sum()) if active.sum() > 1 else len(centers)
         j_act = 0
         for c, s_, is_active in zip(centers, sigmas, active):
             y = np.exp(-0.5 * ((u - c) / s_) ** 2)
             if is_active:
-                role = _term_role(int(ranks[j_act]), len(ranks)) if len(ranks) > 1 else "mid"
+                role = _term_role(int(ranks[j_act]), n_ranked)
                 j_act += 1
                 (line,) = ax.plot(u, y, color=TERM_COLORS[role], lw=LINE_W)
                 seen.setdefault(role, line)
@@ -236,7 +238,7 @@ def plot_membership_functions(model, train: pd.DataFrame, path: Path | str) -> P
         ax.set_ylim(0, 1.05)
         ax.set_yticks([0, 0.5, 1])
         unit = f", {UNITS[feature]}" if UNITS.get(feature) else ""
-        ax.set_title(textwrap.fill(f"{FEATURE_NAMES_UK[feature]}{unit}", 30), fontsize=9, loc="left")
+        ax.set_title(textwrap.fill(f"{FEATURE_NAMES_UK[feature]}{unit}", 24), fontsize=9, loc="left")
     roles = [r for r in ("low", "mid", "high", "inactive") if r in seen]
     legend_ax.legend([seen[r] for r in roles], [TERM_LEGEND[r] for r in roles], loc="center left", frameon=False,
                      fontsize=8, labelcolor=INK_2, title="Терми", title_fontsize=9, alignment="left")
@@ -259,7 +261,8 @@ def plot_scenario_map(truth: pd.DataFrame, assets: pd.DataFrame, path: Path | st
                label="захищені об'єкти (номер за таблицею об'єктів)")
     for row in assets.itertuples(index=False):
         ax.annotate(str(row.asset_id), (row.x_m / 1000.0, row.y_m / 1000.0), xytext=(3, 3),
-                    textcoords="offset points", fontsize=8, color=INK_2)
+                    textcoords="offset points", fontsize=8, color=INK, zorder=5,
+                    bbox={"boxstyle": "round,pad=0.1", "fc": SURFACE, "ec": "none", "alpha": 0.85})
     ax.scatter([0], [0], marker="^", s=60, color=INK, zorder=4, label="РЛС")
     ax.set_aspect("equal", adjustable="datalim")
     ax.set_xlabel("x (схід), км", fontsize=8, color=INK_2)

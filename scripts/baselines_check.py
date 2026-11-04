@@ -132,14 +132,16 @@ def main(argv: list[str] | None = None) -> int:
     for s in SPLITS:
         r = ranking_metrics(part[s], np.zeros(len(part[s])), mcfg)
         rows.append([s, *[_f(r[n]) for n in names], str(r["n_snapshots"])])
-    out += _table(["Вибірка", *names, "Зрізів"], rows)
+    titles = [n.replace("kendall_tau", "Kendall τ").replace("ndcg_at_", "NDCG@").replace("top", "Top-")
+              .replace("_recall", " recall").replace("budget_at_", "Боєзапас ") for n in names]
+    out += _table(["Вибірка", *titles, "Зрізів"], rows)
+    out += ["«—»: Kendall τ для сталого прогнозу не визначений.", ""]
 
     out += ["## 3. Перемоги за сценаріями на test", "",
             "Метрика сценарію — середнє по його зрізах; «виграно» — ієрархічна ANFIS вища за суперника "
             f"в сценарії. Інтервал 95 % для середньої різниці — бутстреп сценаріїв ({N_BOOTSTRAP} "
             f"вибірок із поверненням, зерно {seed}); це лише контекст до критерію 1.", ""]
     rows = []
-    rng = np.random.default_rng(seed)
     t = part["test"]
     per = {c: _scenario_means(t, threat[c][mask["test"]], mcfg.budgets, mcfg)
            for c in ("hier_anfis", *COMPETITORS, "heuristic_iff") if c in threat}
@@ -150,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
             d = (per["hier_anfis"][n] - per[comp][n]).dropna().to_numpy()
             if not d.size:
                 continue
-            lo, hi = _bootstrap_ci(d, rng)
+            lo, hi = _bootstrap_ci(d, np.random.default_rng(seed))  # окреме зерно на кожне порівняння
             rows.append([f"Боєзапас {n}", label[comp], f"{int((d > 0).sum())} з {d.size}",
                          f"{d.mean():+.3f}", f"[{lo:+.3f}, {hi:+.3f}]"])
     out += _table(["Метрика", "Суперник", "Сценаріїв виграно", "Середня різниця", "Інтервал 95 %"], rows)

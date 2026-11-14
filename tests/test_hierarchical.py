@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 import torch
 
-from airthreat.models.hierarchical import GridTSKBlock, HierAnfisModel
+from airthreat.models.hierarchical import INPUT_RANGE, GridTSKBlock, HierAnfisModel
 from tests.model_helpers import fast_cfg, mae_ratio, synthetic_frame
 
 
@@ -68,3 +68,48 @@ def test_hier_training_is_deterministic(cfg, data):
     first = HierAnfisModel(fast_cfg(cfg)).fit(train, val).predict(test)
     second = HierAnfisModel(fast_cfg(cfg)).fit(train, val).predict(test)
     assert np.array_equal(first, second)
+
+
+def _saturating_frame(n: int, seed: int, split: str = "train"):
+    """Мітка монотонно зростає з obj_value і швидкістю та насичується на краю: центри термів тягне за межу."""
+    df = synthetic_frame(n, seed, split)
+    df["threat_true"] = np.clip((df.obj_value - 0.2) / 0.4, 0, 1) * np.clip(df.speed_mps / 200, 0, 1)
+    return df
+
+
+def _all_centers(model) -> torch.Tensor:
+    return torch.cat([c.detach() for b in model.net.blocks.values() for c in b.centers])
+
+
+def test_grid_block_project_clamps_centers():
+    block = GridTSKBlock([3, 2])
+    with torch.no_grad():
+        block.centers[0].copy_(torch.tensor([-0.4, 0.5, 1.7]))
+        block.centers[1].copy_(torch.tensor([1.2, -3.0]))
+    block.project_()
+    assert block.centers[0].tolist() == pytest.approx([0.0, 0.5, 1.0])
+    assert block.centers[1].tolist() == pytest.approx([1.0, 0.0])
+
+
+def test_hier_centers_stay_in_input_range(cfg):
+    """Без проєкції на цих даних центри виходять за [0, 1] (перевірено: ≈ −0.5…1.9); з проєкцією — ні."""
+    train, val = _saturating_frame(2000, 1), _saturating_frame(500, 2, "val")
+    tcfg = cfg.with_training(batch_size=128, max_epochs=20, patience=20)
+    free = HierAnfisModel(tcfg)
+    free.project_params = lambda: None
+    free.fit(train, val)
+    assert (_all_centers(free) < INPUT_RANGE[0]).any() or (_all_centers(free) > INPUT_RANGE[1]).any()
+    model = HierAnfisModel(tcfg).fit(train, val)
+    centers = _all_centers(model)
+    assert centers.min() >= INPUT_RANGE[0] and centers.max() <= INPUT_RANGE[1]
+
+
+def test_hier_projected_model_save_load_roundtrip(cfg, tmp_path):
+    train, val = _saturating_frame(2000, 1), _saturating_frame(500, 2, "val")
+    test = _saturating_frame(500, 3, "test")
+    model = HierAnfisModel(cfg.with_training(batch_size=128, max_epochs=20, patience=20)).fit(train, val)
+    path = tmp_path / "hier_anfis.pt"
+    model.save(path)
+    again = HierAnfisModel.load(path, cfg)
+    np.testing.assert_allclose(again.predict(test), model.predict(test), atol=1e-6)
+    assert _all_centers(again).min() >= INPUT_RANGE[0] and _all_centers(again).max() <= INPUT_RANGE[1]

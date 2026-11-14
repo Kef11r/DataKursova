@@ -39,11 +39,13 @@ def _val_metric(out: torch.Tensor, y: torch.Tensor, w: torch.Tensor, kind: str) 
     return float((w * per).sum() / w.sum())
 
 
-def fit_torch(net: nn.Module, X, y, w, Xv, yv, wv, tcfg: TrainingConfig, lr: float, loss: str = "mse") -> dict:
+def fit_torch(net: nn.Module, X, y, w, Xv, yv, wv, tcfg: TrainingConfig, lr: float, loss: str = "mse",
+              project: Callable[[], None] | None = None) -> dict:
     """Adam на зваженій MSE (loss="mse") або перехресній ентропії (loss="ce").
 
     Рання зупинка за зваженою MAE (або CE) на val з терпінням tcfg.patience; після навчання
     в net лишається стан найкращої епохи. Порядок батчів задає torch.Generator із tcfg.seed.
+    Необов'язковий project() викликається після кожного opt.step() (проєкція параметрів у допустиму область).
     """
     gen = torch.Generator().manual_seed(tcfg.seed)
     ydt = torch.long if loss == "ce" else torch.float32
@@ -66,6 +68,8 @@ def fit_torch(net: nn.Module, X, y, w, Xv, yv, wv, tcfg: TrainingConfig, lr: flo
             opt.zero_grad()
             lval.backward()
             opt.step()
+            if project is not None:
+                project()
             total += lval.item() * b.numel()
         net.eval()
         train_loss = total / max(n, 1)
@@ -101,6 +105,9 @@ class TorchThreatModel(ThreatModel):
     def init_net(self, X: np.ndarray, y: np.ndarray, w: np.ndarray) -> None:
         """Ініціалізація self.net з даних перед навчанням (за замовчуванням нічого)."""
 
+    def project_params(self) -> None:
+        """Проєкція параметрів у допустиму область після кожного кроку оптимізатора (за замовчуванням нічого)."""
+
     def extra_state(self) -> dict:
         return {}
 
@@ -122,7 +129,8 @@ class TorchThreatModel(ThreatModel):
         Xv, yv, wv = self._xyw(val)
         self.net = self.build_net()
         self.init_net(X, y, w)
-        self.history = fit_torch(self.net, X, y, w, Xv, yv, wv, tcfg, getattr(tcfg, self.lr_field))
+        self.history = fit_torch(self.net, X, y, w, Xv, yv, wv, tcfg, getattr(tcfg, self.lr_field),
+                                project=self.project_params)
         return self
 
     def predict(self, df) -> np.ndarray:

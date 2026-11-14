@@ -39,3 +39,8 @@ def test_two_stage_save_load_roundtrip(cfg, two, data, tmp_path):
     again = TwoStageModel.load(path, cfg)
     np.testing.assert_allclose(again.predict(data[2]), two.predict(data[2]), atol=1e-6)
     np.testing.assert_allclose(again.predict_class_proba(data[2]), two.predict_class_proba(data[2]), atol=1e-6)
+
+
+def test_two_stage_stage2_centers_in_unit_range(two):
+    for c in two.net.stage2.centers:
+        assert c.min() >= 0.0 and c.max() <= 1.0

@@ -14,6 +14,9 @@ from airthreat.models.mf import grid_centers, init_sigmas, inv_softplus, sigma_f
 from airthreat.models.torch_train import TorchThreatModel
 
 PRIOR_CLIP = (0.02, 0.98)
+# Усі входи блоків лежать у [0, 1]: ознаки масштабовано FeaturePipeline, виходи підблоків і E[L] — імовірнісні.
+# Центр терма поза цим відрізком означає мертвий терм, тож після кроку оптимізатора центри повертають у межі.
+INPUT_RANGE = (0.0, 1.0)
 FINAL_PRIOR = {"iff": -1}  # решта входів підсумкового блоку збільшують загрозу (+1)
 
 
@@ -46,6 +49,13 @@ class GridTSKBlock(nn.Module):
             for d, c in enumerate(centers):
                 self.centers[d].copy_(torch.as_tensor(np.asarray(c), dtype=torch.float32))
                 self.raw_sigma[d].copy_(inv_softplus(init_sigmas(c)))
+
+    def project_(self) -> None:
+        """Обрізає центри термів кожного входу до INPUT_RANGE (in-place, без градієнтів).
+        Порядок центрів не змінюється й не перевіряється."""
+        with torch.no_grad():
+            for c in self.centers:
+                c.clamp_(*INPUT_RANGE)
 
     def set_monotone_prior(self, directions: list[int]) -> None:
         """θ_r = logit(Π_d g_d), g_d = k/(n_d − 1) для зростаючого входу (+1) і 1 − k/(n_d − 1)
@@ -101,6 +111,10 @@ class HierarchicalANFIS(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.forward_with_blocks(x)[0]
 
+    def project_(self) -> None:
+        for block in self.blocks.values():
+            block.project_()
+
     def init_from_data(self, X: np.ndarray) -> None:
         """Центри термів ознак — квантилі даних, входів-підблоків — 0.1…0.9; θ блоку final — монотонно."""
         for name, inputs in self.inputs.items():
@@ -127,6 +141,9 @@ class HierAnfisModel(TorchThreatModel):
 
     def init_net(self, X, y, w) -> None:
         self.net.init_from_data(X)
+
+    def project_params(self) -> None:
+        self.net.project_()
 
     def extra_state(self) -> dict:
         return {"blocks": self.blocks_spec}

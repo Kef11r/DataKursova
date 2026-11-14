@@ -91,7 +91,7 @@ class TwoStageModel(TorchThreatModel):
         S2v = batched_predict(net.stage2_input, torch.as_tensor(Xv)).numpy()
         net.stage2.reset_terms([grid_centers(S2[:, j], k) for j, k in enumerate(net.stage2.n_terms)])
         net.stage2.set_monotone_prior([STAGE2_PRIOR.get(name, 1) for name in net.stage2_inputs])
-        h2 = fit_torch(net.stage2, S2, y, w, S2v, yv, wv, tcfg, tcfg.lr_anfis)
+        h2 = fit_torch(net.stage2, S2, y, w, S2v, yv, wv, tcfg, tcfg.lr_anfis, project=net.stage2.project_)
         net.eval()
         self.history = {"epochs": h1["epochs"] + h2["epochs"], "stage1": h1, "stage2": h2,
                         "class_accuracy_val": self.class_accuracy(val)}

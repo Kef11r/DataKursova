@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from airthreat.models.baselines import GbmModel, HeuristicModel, MlpModel
+from airthreat.models.baselines import GbmModel, HeuristicIffModel, HeuristicModel, MlpModel
 from airthreat.models.mamdani import RULES, MamdaniModel, mamdani_infer
 from tests.model_helpers import fast_cfg, mae_ratio, synthetic_frame
 
@@ -23,6 +23,29 @@ def test_heuristic_formula(cfg):
     p = HeuristicModel(cfg).fit(df, df).predict(df)
     np.testing.assert_allclose(p, [0.5 * np.exp(-1.0) * np.exp(-1.0), 1.0])
     assert HeuristicModel(cfg).complexity() == {"n_params": 0, "n_rules": 0}
+
+
+def test_heuristic_iff_scales_heuristic_by_one_minus_iff(cfg):
+    df = pd.DataFrame({"obj_value": [0.5, 0.5, 0.5, 1.0], "ttg_min": [15.0, 15.0, 15.0, 0.0],
+                       "cpa_km": [10.0, 10.0, 10.0, 0.0], "iff": [0.0, 0.25, 1.0, 0.0]})
+    base = HeuristicModel(cfg).predict(df)
+    p = HeuristicIffModel(cfg).fit(df, df).predict(df)
+    np.testing.assert_allclose(p[0], base[0])  # iff = 0: збігається з евристикою
+    np.testing.assert_allclose(p[1], base[1] * 0.75)
+    assert p[2] == 0.0  # iff = 1: нуль
+    assert ((p >= 0) & (p <= 1)).all()
+    assert HeuristicIffModel(cfg).complexity() == {"n_params": 0, "n_rules": 0}
+    assert HeuristicIffModel(cfg).predict(df.iloc[:0]).shape == (0,)
+
+
+def test_heuristic_iff_roundtrips_and_is_registered(cfg, data, tmp_path):
+    from airthreat.models.registry import MODEL_CLASSES, create_model, load_model
+    assert MODEL_CLASSES["heuristic_iff"] is HeuristicIffModel
+    assert HeuristicIffModel.family == "baseline" and HeuristicIffModel.name_uk == "Евристика × (1 − IFF)"
+    model = create_model("heuristic_iff", cfg)
+    model.save(tmp_path / "heuristic_iff.joblib")
+    again = load_model(tmp_path, "heuristic_iff", cfg)
+    np.testing.assert_array_equal(again.predict(data[2]), model.predict(data[2]))
 
 
 def test_mlp_learns(cfg, data):

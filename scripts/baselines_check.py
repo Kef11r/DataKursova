@@ -147,10 +147,8 @@ def main(argv: list[str] | None = None) -> int:
         a = mart[["update_key"]].merge(preds[preds["model_key"] == m.model_key].drop(columns="model_key"),
                                        on="update_key", how="left")
         threat[m.code], level[m.code] = a["threat_pred"].to_numpy(float), a["level_pred"].to_numpy()
-    codes = list(threat)  # навчені й прості моделі зі сховища (без похідної евристики з IFF)
-    if "heuristic" in threat:
-        threat["heuristic_iff"] = threat["heuristic"] * (1.0 - mart["iff"].to_numpy(float))
-    label = {**MODEL_LABELS, "heuristic_iff": "Евристика × (1 − IFF)"}
+    codes = list(threat)  # усі моделі зі сховища, зокрема «Евристика × (1 − IFF)»
+    label = {**MODEL_LABELS, "heuristic_iff": "Евристика × (1 − IFF)"}  # повна назва для таблиць
     names = ranking_metric_names(mcfg)
     mask = {s: (mart["split"] == s).to_numpy() for s in SPLITS}
     part = {s: mart.loc[mask[s]] for s in SPLITS}

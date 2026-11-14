@@ -11,7 +11,8 @@ from airthreat.warehouse.etl import connect, load_mart
 
 
 def test_registry_order_and_codes():
-    assert list(MODEL_CLASSES) == ["heuristic", "mamdani", "mlp", "gbm", "flat_anfis", "hier_anfis", "two_stage"]
+    assert list(MODEL_CLASSES) == ["heuristic", "heuristic_iff", "mamdani", "mlp", "gbm", "flat_anfis", "hier_anfis",
+                                   "two_stage"]
     for code, cls in MODEL_CLASSES.items():
         assert cls.code == code and cls.name_uk and cls.family
     with pytest.raises(KeyError, match="ufo"):

@@ -7,14 +7,15 @@ from pathlib import Path
 from airthreat.config import Config
 from airthreat.models.anfis import FlatAnfisModel
 from airthreat.models.base import ThreatModel
-from airthreat.models.baselines import GbmModel, HeuristicModel, MlpModel
+from airthreat.models.baselines import GbmModel, HeuristicIffModel, HeuristicModel, MlpModel
 from airthreat.models.hierarchical import HierAnfisModel
 from airthreat.models.mamdani import MamdaniModel
 from airthreat.models.two_stage import TwoStageModel
 
 MODEL_CLASSES: dict[str, type[ThreatModel]] = {
     cls.code: cls
-    for cls in (HeuristicModel, MamdaniModel, MlpModel, GbmModel, FlatAnfisModel, HierAnfisModel, TwoStageModel)
+    for cls in (HeuristicModel, HeuristicIffModel, MamdaniModel, MlpModel, GbmModel, FlatAnfisModel, HierAnfisModel,
+                TwoStageModel)
 }
 
 

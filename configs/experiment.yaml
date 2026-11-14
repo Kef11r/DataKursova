@@ -28,6 +28,7 @@ training:
   max_samples_per_target: 40
 models:
   heuristic: {}
+  heuristic_iff: {}
   mamdani: {}
   mlp: {hidden: [64, 64]}
   gbm: {max_iter: 300, learning_rate: 0.1}

@@ -1,4 +1,4 @@
-"""Базові лінії: евристика, багатошаровий перцептрон, градієнтний бустинг."""
+"""Базові лінії: евристика (з IFF і без), багатошаровий перцептрон, градієнтний бустинг."""
 
 from __future__ import annotations
 
@@ -32,6 +32,17 @@ class HeuristicModel(ThreatModel):
 
     def complexity(self) -> dict[str, int]:
         return {"n_params": 0, "n_rules": 0}
+
+
+class HeuristicIffModel(HeuristicModel):
+    """Евристика × (1 − iff): той самий прогноз, але ціль із відповіддю «свій» отримує нуль."""
+
+    code = "heuristic_iff"
+    name_uk = "Евристика × (1 − IFF)"
+
+    def predict(self, df) -> np.ndarray:
+        iff = df["iff"].to_numpy(dtype=float)
+        return np.clip(super().predict(df) * (1.0 - iff), 0.0, 1.0)
 
 
 class MlpModel(TorchThreatModel):

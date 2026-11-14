@@ -16,7 +16,7 @@ def test_run_all_fast(tmp_path):
     assert main(args) == 0
     rep = tmp_path / "rep" / "smoke"
     metrics = pd.read_csv(rep / "metrics.csv")
-    assert len(metrics) == 21  # 7 моделей × (val, test, ood)
+    assert len(metrics) == 24  # 8 моделей × (val, test, ood)
     assert set(metrics["split"]) == {"val", "test", "ood"}
     assert metrics["mae"].between(0, 1).all()
     hier = metrics[metrics["model"] == "hier_anfis"]

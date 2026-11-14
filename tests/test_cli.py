@@ -19,7 +19,7 @@ def _args(tmp_path, command, *extra):
 def test_unknown_model_code_stops_before_any_work(tmp_path, capsys):
     assert main(_args(tmp_path, "train", "--models", "hier_anfis,heurstic")) == 1
     err = capsys.readouterr().err
-    assert "heurstic" in err and "доступні: heuristic, mamdani" in err and "hier_anfis" in err
+    assert "heurstic" in err and "доступні: heuristic, heuristic_iff, mamdani" in err and "hier_anfis" in err
     assert not (tmp_path / "art").exists()  # нічого не навчено і не записано
 
 

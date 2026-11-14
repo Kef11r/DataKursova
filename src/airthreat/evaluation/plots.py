@@ -31,7 +31,7 @@ DPI = 150
 PRINT_WIDTH = 7.0  # дюймів: ширина рисунка = ширина тексту записки (18 см), тож текст ≥ 8 pt лишається таким у друці
 
 MODEL_LABELS = {
-    "heuristic": "Евристика", "mamdani": "Мамдані", "mlp": "MLP", "gbm": "GBM",
+    "heuristic": "Евристика", "heuristic_iff": "Евристика×(1−IFF)", "mamdani": "Мамдані", "mlp": "MLP", "gbm": "GBM",
     "flat_anfis": "Плоска ANFIS", "hier_anfis": "Ієрархічна ANFIS", "two_stage": "Двоетапна",
 }
 SPLIT_LABELS = {"test": "Тестові сценарії", "ood": "Сценарії OOD", "val": "Валідаційні сценарії"}

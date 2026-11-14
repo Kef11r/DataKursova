@@ -23,6 +23,7 @@ from airthreat.evaluation.metrics import (
     budget_ratio, level_metrics, ranking_metric_names, ranking_metrics, regression_metrics, snapshot_groups,
 )
 from airthreat.evaluation.plots import CLASS_LABELS, MODEL_LABELS
+from airthreat.geometry import radio_horizon_m
 from airthreat.warehouse.etl import connect, load_mart
 
 SPLITS = ("test", "ood")
@@ -38,6 +39,40 @@ def _f(v, digits: int = 3) -> str:
 def _table(header: list[str], rows: list[list[str]]) -> list[str]:
     return ["| " + " | ".join(header) + " |", "|" + "---|" * len(header),
             *("| " + " | ".join(r) + " |" for r in rows), ""]
+
+
+def horizon_margin_km(min_range_m, max_z_m, antenna_height_m: float, k_factor: float) -> np.ndarray:
+    """Запас до горизонту, км: найменша горизонтальна відстань траєкторії до РЛС мінус радіогоризонт на
+    найбільшій висоті цілі. Додатний запас — ціль ніколи не заходить у радіогоризонт."""
+    horizon = radio_horizon_m(antenna_height_m, max_z_m, k_factor)
+    return (np.asarray(min_range_m, dtype=float) - horizon) / 1000.0
+
+
+def cruise_horizon_lines(cruise: pd.DataFrame, antenna_height_m: float, k_factor: float) -> list[str]:
+    """Блок розділу 7 для крилатих ракет: запас до горизонту для цілей з треком і без нього та абзац-висновок.
+
+    `cruise` — рядок на ціль: min_range_m, max_z_m, has_track (bool)."""
+    margin = horizon_margin_km(cruise["min_range_m"], cruise["max_z_m"], antenna_height_m, k_factor)
+    cruise = cruise.assign(margin_km=margin)
+    rows = []
+    for title, flag in (("Без треку", False), ("З треком", True)):
+        m = cruise.loc[cruise["has_track"] == flag, "margin_km"].to_numpy(float)
+        stats = [_f(np.median(m), 2), _f(m.min(), 2), _f(m.max(), 2)] if len(m) else ["—"] * 3
+        rows.append([title, str(len(m)), *stats])
+    out = ["Крилаті ракети: запас до радіогоризонту (км) = найменша горизонтальна відстань істинної траєкторії "
+           "до РЛС мінус радіогоризонт на найбільшій висоті цілі; додатний запас означає, що ціль ніколи не "
+           f"заходить у горизонт (висота антени {antenna_height_m:g} м, k = {k_factor:.3f}).", ""]
+    out += _table(["Крилаті ракети", "Цілей", "Медіана запасу", "Мінімум", "Максимум"], rows)
+    lost = cruise.loc[~cruise["has_track"], "margin_km"].to_numpy(float)
+    if not len(lost):
+        out += ["Усі крилаті ракети мають трек.", ""]
+    else:
+        neg = int((lost <= 0).sum())
+        tail = ("запас додатний в усіх: вони ніколи не заходять у радіогоризонт РЛС." if neg == 0 else
+                f"запас додатний не в усіх: {neg} з них має запас не більше нуля, тобто заходить у горизонт, "
+                "але трек усе одно не підтверджено.")
+        out += [f"Без треку {len(lost)} з {len(cruise)} крилатих ракет; {tail}", ""]
+    return out
 
 
 def _scenario_means(df: pd.DataFrame, threat, budgets, mcfg) -> pd.DataFrame:
@@ -87,12 +122,24 @@ def main(argv: list[str] | None = None) -> int:
         models = con.execute("SELECT model_key, code FROM dim_model ORDER BY model_key").df()
         preds = con.execute("SELECT model_key, update_key, threat_pred, level_pred FROM fact_prediction").df()
         coverage = con.execute(
-            """SELECT c.class_code, count(*) AS n_targets, count(u.n) AS n_tracked, coalesce(sum(u.n), 0) AS n_rows
+            """SELECT c.class_code, count(*) AS n_targets, count(u.n) AS n_tracked, coalesce(sum(u.n), 0) AS n_rows,
+                      count(*) FILTER (WHERE u.n IS NULL AND NOT coalesce(v.seen, false)) AS n_never_visible,
+                      count(*) FILTER (WHERE u.n IS NULL AND coalesce(v.seen, false)) AS n_visible_untracked
                FROM dim_target t
                JOIN dim_target_class c ON c.class_key = t.class_key
                LEFT JOIN (SELECT target_key, count(*) AS n FROM fact_track_update GROUP BY target_key) u
                       ON u.target_key = t.target_key
+               LEFT JOIN (SELECT target_key, bool_or(visible) AS seen FROM fact_truth_point GROUP BY target_key) v
+                      ON v.target_key = t.target_key
                GROUP BY c.class_code ORDER BY c.class_code""").df()
+        cruise = con.execute(
+            """SELECT t.target_key, min(sqrt(p.x * p.x + p.y * p.y)) AS min_range_m, max(p.z) AS max_z_m,
+                      bool_or(u.target_key IS NOT NULL) AS has_track
+               FROM dim_target t
+               JOIN dim_target_class c ON c.class_key = t.class_key AND c.class_code = 'cruise'
+               JOIN fact_truth_point p ON p.target_key = t.target_key
+               LEFT JOIN (SELECT DISTINCT target_key FROM fact_track_update) u ON u.target_key = t.target_key
+               GROUP BY t.target_key""").df()
     finally:
         con.close()
     threat, level = {}, {}
@@ -195,14 +242,22 @@ def main(argv: list[str] | None = None) -> int:
     out += _table(["Клас", "Рядків", *[label.get(c, c) for c in codes]], rows)
 
     out += ["## 7. Покриття треками (усі сценарії набору)", "",
-            "Цілі зі сховища проти цілей, що мають хоча б одне збережене оновлення підтвердженого треку.", ""]
+            "Цілі зі сховища проти цілей, що мають хоча б одне збережене оновлення підтвердженого треку. "
+            "Цілі без треку розділено за причиною: «ніколи не видима» — в істинній траєкторії немає жодної "
+            "видимої точки (істинні точки зберігаються через одне сканування з трьох); «видима, трек не "
+            "підтверджено» — видима точка є, але оновлень треку немає.", ""]
     rows = [[CLASS_LABELS.get(r.class_code, r.class_code), str(r.n_targets), str(r.n_tracked),
              f"{100.0 * r.n_tracked / r.n_targets:.0f} %",
-             _f(r.n_rows / r.n_tracked if r.n_tracked else np.nan, 1)] for r in coverage.itertuples(index=False)]
+             _f(r.n_rows / r.n_tracked if r.n_tracked else np.nan, 1),
+             str(r.n_never_visible), str(r.n_visible_untracked)] for r in coverage.itertuples(index=False)]
     tot_t, tot_k = int(coverage["n_targets"].sum()), int(coverage["n_tracked"].sum())
     rows.append(["Разом", str(tot_t), str(tot_k), f"{100.0 * tot_k / tot_t:.0f} %",
-                 _f(coverage["n_rows"].sum() / tot_k if tot_k else np.nan, 1)])
-    out += _table(["Клас", "Цілей", "З треком", "Частка", "Рядків на ціль з треком"], rows)
+                 _f(coverage["n_rows"].sum() / tot_k if tot_k else np.nan, 1),
+                 str(int(coverage["n_never_visible"].sum())), str(int(coverage["n_visible_untracked"].sum()))])
+    out += _table(["Клас", "Цілей", "З треком", "Частка", "Рядків на ціль з треком",
+                   "Без треку: ніколи не видима", "Без треку: видима, трек не підтверджено"], rows)
+    if len(cruise):
+        out += cruise_horizon_lines(cruise, cfg.radar.antenna_height_m, cfg.radar.k_factor)
 
     text = "\n".join(out)
     path = Path(args.reports_dir) / args.dataset / "baselines.md"

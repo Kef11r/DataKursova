@@ -1,0 +1,211 @@
+# Джерела пояснювальної записки: ключ для посилань [@ключ], текст у ДСТУ 8302:2015.
+# Позиції 1-39 взято з docs/sources.md (прим. до звірки в полі note), 40-64 з методичних вказівок.
+- key: zadeh1965
+  text: 'Zadeh L. A. Fuzzy sets. *Information and Control*. 1965. Vol. 8, No. 3. P. 338–353. DOI: https://doi.org/10.1016/S0019-9958(65)90241-X.'
+  section: аналіз галузі; проєктування
+- key: mamdani1975
+  text: 'Mamdani E. H., Assilian S. An experiment in linguistic synthesis with a fuzzy logic controller. *International Journal of Man-Machine Studies*. 1975. Vol. 7, No. 1. P. 1–13. DOI: https://doi.org/10.1016/S0020-7373(75)80002-2.'
+  section: аналіз галузі; базова модель Мамдані
+- key: takagi1985
+  text: 'Takagi T., Sugeno M. Fuzzy identification of systems and its applications to modeling and control. *IEEE Transactions on Systems, Man, and Cybernetics*. 1985. Vol. SMC-15, No. 1. P. 116–132. DOI: https://doi.org/10.1109/TSMC.1985.6313399.'
+  section: аналіз галузі; проєктування
+- key: jang1993
+  text: 'Jang J.-S. R. ANFIS: adaptive-network-based fuzzy inference system. *IEEE Transactions on Systems, Man, and Cybernetics*. 1993. Vol. 23, No. 3. P. 665–685. DOI: https://doi.org/10.1109/21.256541.'
+  section: аналіз галузі; проєктування
+- key: raju1991
+  text: 'Raju G. V. S., Zhou J., Kisner R. A. Hierarchical fuzzy control. *International Journal of Control*. 1991. Vol. 54, No. 5. P. 1201–1216. DOI: https://doi.org/10.1080/00207179108934205.'
+  section: 'проєктування: обґрунтування ієрархії проти вибуху правил'
+- key: roux2007
+  text: 'Roux J. N., van Vuuren J. H. Threat evaluation and weapon assignment decision support: a review of the state of the art. *ORiON*. 2007. Vol. 23, No. 2. P. 151–187. DOI: https://doi.org/10.5784/23-2-54.'
+  section: вступ; аналіз галузі
+- key: roux2008
+  text: 'Roux J. N., van Vuuren J. H. Real-time threat evaluation in a ground based air defence environment. *ORiON*. 2008. Vol. 24, No. 1. P. 75–101. URL: https://orion.journals.ac.za/pub/article/view/60 (дата звернення: 14.11.2026).'
+  section: аналіз галузі; аналог А5
+- key: johansson2008
+  text: Johansson F., Falkman G. A Bayesian network approach to threat evaluation with application to an air defense scenario. *Proceedings of the 11th International Conference on Information Fusion*, Cologne, 30 June – 3 July 2008. IEEE, 2008. P. 1–7.
+  section: аналіз галузі; аналог А1
+- key: johansson2008cmp
+  text: 'Johansson F., Falkman G. A comparison between two approaches to threat evaluation in an air defense scenario. In: *Modeling Decisions for Artificial Intelligence (MDAI 2008)*. Lecture Notes in Computer Science, vol. 5285. Berlin ; Heidelberg : Springer, 2008. P. 110–121. URL: https://link.springer.com/chapter/10.1007/978-3-540-88269-5_11 (дата звернення: 14.11.2026).'
+  section: аналіз галузі; порівняння BN і нечітких правил
+- key: mei2013
+  text: 'Mei W. Air defense threat evaluation using fuzzy Bayesian classifier. *Proceedings of the 5th International Joint Conference on Computational Intelligence (FCTA 2013)*. SCITEPRESS, 2013. P. 227–232. DOI: https://doi.org/10.5220/0004512602270232.'
+  section: аналіз галузі; аналог А4
+- key: nguyen2023
+  text: 'Nguyen X. T., Phung K. P., Dang Q. H., Vo X. H., Vu H. T. A target threat assessment method for application in air defense command and control systems. *Journal of the Russian Universities. Radioelectronics*. 2023. Vol. 26, No. 3. P. 90–98. DOI: https://doi.org/10.32603/1993-8985-2023-26-3-90-98.'
+  section: аналіз галузі; аналог А2
+- key: mohseni2021
+  text: 'Mohseni H., Najafzadeh M., Zarei M., Jahed Saravani A., Zare S. Calculation of the combined threat of air targets using neuro-fuzzy systems. *Radar*. 2021. Vol. 9, No. 2 (26). P. 69–78. URL: https://radar.ihu.ac.ir/article_207660.html (дата звернення: 14.11.2026).'
+  section: аналіз галузі; аналог А3
+  note: повний текст перською
+- key: skolnik2001
+  text: 'Skolnik M. I. Introduction to radar systems. 3rd ed. New York : McGraw-Hill, 2001. ISBN 0-07-290980-3.'
+  section: 'предметна область: рівняння дальності, радіогоризонт'
+  note: різні каталоги дають 2000 або 2001 рік, звірити за примірником
+- key: barshalom2001
+  text: 'Bar-Shalom Y., Li X. R., Kirubarajan T. Estimation with applications to tracking and navigation: theory, algorithms and software. New York : Wiley, 2001. 584 p. ISBN 978-0-471-41655-5.'
+  section: предметна область; опис шуму вимірювань і супроводу
+- key: radartutorial_mn
+  text: 'M-of-N rule for track initiation and confirmation. *Radar Basics (Radartutorial.eu)*. URL: https://www.radartutorial.eu/10.processing/sp22.en.html (дата звернення: 14.11.2026).'
+  section: 'предметна область: логіка підтвердження треку M/N; довідковий веб-ресурс'
+- key: inmon2005
+  text: 'Inmon W. H. Building the data warehouse. 4th ed. Indianapolis : Wiley, 2005. 576 p. ISBN 978-0-7645-9944-6.'
+  section: аналіз галузі; предметна область; проєктування
+- key: kimball2013
+  text: 'Kimball R., Ross M. The data warehouse toolkit: the definitive guide to dimensional modeling. 3rd ed. Indianapolis : Wiley, 2013. ISBN 978-1-118-53080-1.'
+  section: 'проєктування: схема «зірка»'
+- key: raasveldt2019
+  text: 'Raasveldt M., Mühleisen H. DuckDB: an embeddable analytical database. *Proceedings of the 2019 International Conference on Management of Data (SIGMOD ''19)*, Amsterdam. New York : ACM, 2019. P. 1981–1984. DOI: https://doi.org/10.1145/3299869.3320212.'
+  section: 'проєктування: вибір засобів'
+- key: parquet_format
+  text: 'Apache Parquet. File format. URL: https://parquet.apache.org/docs/file-format/ (дата звернення: 14.11.2026).'
+  section: 'проєктування: вибір засобів'
+- key: iso25012
+  text: 'ISO/IEC 25012:2008. Software engineering. Software product Quality Requirements and Evaluation (SQuaRE). Data quality model. Geneva : ISO, 2008. URL: https://www.iso.org/standard/35736.html (дата звернення: 14.11.2026).'
+  section: 'предметна область: якість даних; тестування'
+- key: jarvelin2002
+  text: 'Järvelin K., Kekäläinen J. Cumulated gain-based evaluation of IR techniques. *ACM Transactions on Information Systems*. 2002. Vol. 20, No. 4. P. 422–446. DOI: https://doi.org/10.1145/582415.582418.'
+  section: 'тестування: NDCG'
+- key: kendall1938
+  text: 'Kendall M. G. A new measure of rank correlation. *Biometrika*. 1938. Vol. 30, No. 1–2. P. 81–93. DOI: https://doi.org/10.1093/biomet/30.1-2.81.'
+  section: 'тестування: Kendall τ'
+- key: friedman2001
+  text: 'Friedman J. H. Greedy function approximation: a gradient boosting machine. *The Annals of Statistics*. 2001. Vol. 29, No. 5. P. 1189–1232. DOI: https://doi.org/10.1214/aos/1013203451.'
+  section: 'проєктування; тестування: базова модель GBM'
+- key: paszke2019
+  text: 'Paszke A., Gross S., Massa F. et al. PyTorch: an imperative style, high-performance deep learning library. *Advances in Neural Information Processing Systems 32 (NeurIPS 2019)*. 2019. P. 8026–8037. URL: https://arxiv.org/abs/1912.01703 (дата звернення: 14.11.2026).'
+  section: 'проєктування: вибір засобів'
+  note: сторінки 8026–8037 з метаданих PDF збірника NeurIPS, у частині цитувань трапляється 8024–8035
+- key: pedregosa2011
+  text: 'Pedregosa F., Varoquaux G., Gramfort A. et al. Scikit-learn: machine learning in Python. *Journal of Machine Learning Research*. 2011. Vol. 12. P. 2825–2830. URL: https://jmlr.org/papers/v12/pedregosa11a.html (дата звернення: 14.11.2026).'
+  section: проєктування; тестування
+- key: volkov2024
+  text: 'Волков А. Ф., Стадніченко В. Г., Ярощук Р. В., Ясинський О. М., Слободенюк Ю. В. Розробка моделі визначення важливості повітряних цілей на основі нечіткої логіки. *Системи озброєння і військова техніка*. 2024. № 4(80). DOI: https://doi.org/10.30748/soivt.2024.80.05.'
+  section: аналіз галузі; аналог
+  note: сторінки та ініціали авторів звірити зі сторінкою DOI, DOAJ позначає запис як березень 2025
+- key: timochko2020
+  text: 'Тімочко О. О. Вдосконалений метод класифікації повітряних об''єктів. *Наука і техніка Повітряних Сил Збройних Сил України*. 2020. № 1(34). URL: https://doaj.org/article/10d517ffebc1447898ec7a5a12d10730 (дата звернення: 14.11.2026).'
+  section: 'аналіз галузі: нечітка ієрархічна класифікація повітряних об''єктів'
+  note: сторінки звірити
+- key: armyinform2026
+  text: 'Нічна повітряна атака: противник застосував 172 дрони, третина реактивні. *Армія Inform*. 21.09.2026. URL: https://armyinform.com.ua/2026/09/21/nichna-povitryana-ataka-protyvnyk-zastosuvav-172-drony-tretyna-reaktyvni/ (дата звернення: 14.11.2026).'
+  section: вступ; предметна область
+  note: 'зведення Повітряних сил ЗСУ: в одній атаці Shahed, у т. ч. 64 реактивних, «Гербера», «Пародія», «Бандероль»/«Дан-Т»; ураження 14 локацій'
+- key: bronk2026
+  text: 'Bronk J. Four years on: an update on the air war over Ukraine. *RUSI Commentary*. 28.07.2026. URL: https://www.rusi.org/explore-our-research/publications/commentary/four-years-update-air-war-over-ukraine (дата звернення: 14.11.2026).'
+  section: вступ; предметна область
+  note: хвилі Geran-2 та Geran-3, приманки Gerbera, крилаті та балістичні ракети, структура ППО
+- key: jensen2025
+  text: 'Jensen B., Atalan Y., Tiersten-Nyman E. The new salvo war: Russia''s evolving punishment campaign. *CSIS*. 31.07.2025. URL: https://www.csis.org/analysis/new-salvo-war (дата звернення: 14.11.2026).'
+  section: вступ; предметна область
+  note: розмір і темп комбінованих залпів, середній залп близько 300 боєприпасів у 2025 р. за самим CSIS
+- key: wang1998
+  text: 'Wang L.-X. Universal approximation by hierarchical fuzzy systems. *Fuzzy Sets and Systems*. 1998. Vol. 93, No. 2. P. 223–230. DOI: https://doi.org/10.1016/S0165-0114(96)00197-2.'
+  section: 'проєктування: теоретичне обґрунтування ієрархічних нечітких систем'
+  note: знайдено в каталожних записах, повного тексту не бачив
+- key: naeem2009
+  text: 'Naeem H., Masood A., Hussain M., Khan S. A. A novel two-staged decision support based threat evaluation and weapon assignment algorithm, asset-based dynamic weapon scheduling using artificial intelligence techniques. *International Journal of Computer Science and Information Security (IJCSIS)*. 2009. Vol. 2, No. 1. arXiv:0907.0067. URL: https://arxiv.org/abs/0907.0067 (дата звернення: 14.11.2026).'
+  section: аналіз галузі; двоетапний TEWA
+  note: ще один варіант двоетапного підходу
+- key: timochko2020b
+  text: 'Тимочко О., Самокіш А., Аросланкін О. Методика формування навчальної вибірки для навчання нечіткої нейронної мережі при автоматизації процесу прийняття рішення в задачах наведення авіації на наземні (морські) цілі. *Системи управління, навігації та зв''язку*. 2020. Вип. 1(59). DOI: https://doi.org/10.26906/SUNZ.2020.1.007.'
+  section: аналіз галузі; нечітка НМ та синтетична вибірка з нечіткої симуляції
+  note: сторінки звірити
+- key: timochko2018
+  text: 'Тімочко О. Метод верифікації програмного продукту нечіткої логічної системи класифікації повітряних об''єктів. *Сучасні інформаційні системи*. 2018. Т. 2, № 4. С. 96–100. DOI: https://doi.org/10.20998/2522-9052.2018.4.16.'
+  section: 'тестування: верифікація нечітких систем'
+  note: стаття англійською з українською анотацією
+- key: isw2026
+  text: 'Critical Threats Project, ISW. Russian offensive campaign assessment, November 2, 2026. URL: https://www.criticalthreats.org/analysis/russian-offensive-campaign-assessment-november-2-2026 (дата звернення: 14.11.2026).'
+  section: вступ
+  note: 'за ISW, жовтень 2026: 6473 Shahed/Geran, близько 75 % збито за даними Генштабу, дедалі більше реактивних Geran-4/5 і Gerbera-приманок у пакетах; числа Генштабу ISW переказує, я їх не перевіряв'
+- key: bondar2024
+  text: 'Bondar K. Does Ukraine already have functional CJADC2 technology? *CSIS*. 11.12.2024. URL: https://www.csis.org/analysis/does-ukraine-already-have-functional-cjadc2-technology (дата звернення: 14.11.2026).'
+  section: аналіз галузі
+  note: Delta і Kropyva, ситуаційна обізнаність; про повітряну оборону прямо не йдеться
+- key: navy_aegis
+  text: 'Aegis Weapon System. *U.S. Navy Fact File*. URL: https://www.navy.mil/Resources/Fact-Files/Display-FactFiles/Article/2166739/aegis-weapon-system/ (дата звернення: 14.11.2026).'
+  section: 'аналіз галузі: Aegis'
+  note: сторінку бачив лише у видачі пошуку, пряме відкриття дало HTTP 403, перед цитуванням відкрити вручну
+- key: army_tech_ibcs
+  text: 'Integrated Battle Command System (IBCS), USA. *Army Technology*. URL: https://www.army-technology.com/projects/integrated-battle-command-system-ibcs-usa/ (дата звернення: 14.11.2026).'
+  section: 'аналіз галузі: IBCS'
+  note: профільна преса, не першоджерело
+- key: blackman1999
+  text: 'Blackman S., Popoli R. Design and analysis of modern tracking systems. Norwood : Artech House, 1999. ISBN 978-1-58053-006-4.'
+  section: 'предметна область: супровід цілей'
+  note: книга існує, але чи розглядає вона саме M/N-логіку, пошуком не підтверджено
+- key: kimball2004
+  text: 'Kimball R., Caserta J. The Data Warehouse ETL Toolkit: Practical Techniques for Extracting, Cleaning, Conforming, and Delivering Data. Indianapolis : John Wiley & Sons, 2004. 528 p.'
+  section: методичні вказівки, список рекомендованої літератури
+- key: vaisman2022
+  text: 'Vaisman A., Zimányi E. Data Warehouse Systems: Design and Implementation. 2nd ed. Berlin : Springer, 2022. 887 p.'
+  section: методичні вказівки, список рекомендованої літератури
+- key: golfarelli2009
+  text: 'Golfarelli M., Rizzi S. Data Warehouse Design: Modern Principles and Methodologies. New York : McGraw-Hill, 2009. 480 p.'
+  section: методичні вказівки, список рекомендованої літератури
+- key: linstedt2015
+  text: 'Linstedt D., Olschimke M. Building a Scalable Data Warehouse with Data Vault 2.0. Burlington : Morgan Kaufmann, 2015. 684 p.'
+  section: методичні вказівки, список рекомендованої літератури
+- key: kleppmann2017
+  text: 'Kleppmann M. Designing Data-Intensive Applications: The Big Ideas Behind Reliable, Scalable, and Maintainable Systems. Sebastopol : O’Reilly Media, 2017. 616 p.'
+  section: методичні вказівки, список рекомендованої літератури
+- key: reis2022
+  text: 'Reis J., Housley M. Fundamentals of Data Engineering: Plan and Build Robust Data Systems. Sebastopol : O’Reilly Media, 2022. 447 p.'
+  section: методичні вказівки, список рекомендованої літератури
+- key: silberschatz2020
+  text: 'Silberschatz A., Korth H. F., Sudarshan S. Database System Concepts. 7th ed. New York : McGraw-Hill, 2020. 1376 p.'
+  section: методичні вказівки, список рекомендованої літератури
+- key: elmasri2016
+  text: 'Elmasri R., Navathe S. B. Fundamentals of Database Systems. 7th ed. Hoboken : Pearson, 2016. 1272 p.'
+  section: методичні вказівки, список рекомендованої літератури
+- key: han2011
+  text: 'Han J., Kamber M., Pei J. Data Mining: Concepts and Techniques. 3rd ed. Waltham : Morgan Kaufmann, 2011. 744 p.'
+  section: методичні вказівки, список рекомендованої літератури
+- key: inmon2019
+  text: 'Inmon W. H., Linstedt D., Levins M. Data Architecture: A Primer for the Data Scientist. 2nd ed. London : Academic Press, 2019. 426 p.'
+  section: методичні вказівки, список рекомендованої літератури
+- key: leskovec2020
+  text: 'Leskovec J., Rajaraman A., Ullman J. D. Mining of Massive Datasets. 3rd ed. Cambridge : Cambridge University Press, 2020. 565 p.'
+  section: методичні вказівки, список рекомендованої літератури
+- key: adamson2010
+  text: 'Adamson C. Star Schema: The Complete Reference. New York : McGraw-Hill, 2010. 510 p.'
+  section: методичні вказівки, список рекомендованої літератури
+- key: machado2022
+  text: 'Machado I. A., Costa C., Santos M. Y. Data Mesh: Concepts and Principles of a Paradigm Shift in Data Architectures. Procedia Computer Science. 2022. Vol. 196. P. 263–271. DOI: 10.1016/j.procs.2021.12.013.'
+  section: методичні вказівки, список рекомендованої літератури
+- key: dehghani2022
+  text: 'Dehghani Z. Data Mesh: Delivering Data-Driven Value at Scale. Sebastopol : O’Reilly Media, 2022. 387 p.'
+  section: методичні вказівки, список рекомендованої літератури
+- key: iso11179
+  text: 'ISO/IEC 11179-1:2023. Information technology — Metadata registries (MDR) — Part 1: Framework. Geneva : ISO, 2023. 28 p.'
+  section: методичні вказівки, список рекомендованої літератури
+- key: dstu8302
+  text: 'ДСТУ 8302:2015. Інформація та документація. Бібліографічне посилання. Загальні положення та правила складання. Київ : ДП «УкрНДНЦ», 2016. 16 с.'
+  section: методичні вказівки, список рекомендованої літератури
+- key: wilkinson2016
+  text: 'Wilkinson M. D. et al. The FAIR Guiding Principles for scientific data management and stewardship. Scientific Data. 2016. Vol. 3. Article 160018. DOI: 10.1038/sdata.2016.18.'
+  section: методичні вказівки, список рекомендованої літератури
+- key: kimballgroup_tips
+  text: 'Kimball Group. Data Warehouse and Business Intelligence Design Tips. URL: https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/design-tips/'
+  section: методичні вказівки, список рекомендованої літератури
+- key: postgresql_docs
+  text: 'PostgreSQL Documentation. URL: https://www.postgresql.org/docs/'
+  section: методичні вказівки, список рекомендованої літератури
+- key: airflow_docs
+  text: 'Apache Airflow Documentation. URL: https://airflow.apache.org/docs/'
+  section: методичні вказівки, список рекомендованої літератури
+- key: dbt_docs
+  text: 'dbt Developer Hub. URL: https://docs.getdbt.com/'
+  section: методичні вказівки, список рекомендованої літератури
+- key: parquet_docs
+  text: 'Apache Parquet Documentation. URL: https://parquet.apache.org/docs/'
+  section: методичні вказівки, список рекомендованої літератури
+- key: synapse_docs
+  text: 'Microsoft Learn. Azure Synapse Analytics documentation. URL: https://learn.microsoft.com/en-us/azure/synapse-analytics/'
+  section: методичні вказівки, список рекомендованої літератури
+- key: bigquery_docs
+  text: 'Google Cloud. BigQuery documentation. URL: https://cloud.google.com/bigquery/docs'
+  section: методичні вказівки, список рекомендованої літератури
+- key: superset_docs
+  text: 'Apache Superset Documentation. URL: https://superset.apache.org/docs/intro'
+  section: методичні вказівки, список рекомендованої літератури

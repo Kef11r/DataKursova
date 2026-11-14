@@ -17,3 +17,6 @@ artifacts/
 
 # Звіти smoke-прогону
 reports/smoke/
+
+# Зібрана пояснювальна записка
+thesis/build/

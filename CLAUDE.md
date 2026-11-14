@@ -42,6 +42,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
     uv pip install --python .venv/Scripts/python.exe -e ".[thesis]"   # python-docx (є й у [dev])
     .venv/Scripts/python.exe -X utf8 -m thesisdoc                      # thesis/build/Пояснювальна_записка.docx
+    .venv/Scripts/python.exe -X utf8 -m thesisdoc diagrams [--force]   # thesis/diagrams/*.drawio -> thesis/figures/*.png
+
+Діаграми: джерело `thesis/diagrams/*.drawio` (одна діаграма = один файл, Times New Roman, без кольорових заливок), експорт `thesis/figures/<назва>.png` (масштаб 2, білий фон) комітиться, щоб .docx збирався без draw.io. `diagrams` експортує лише відсутні або застарілі PNG, `--force` перезаписує всі. Шлях до draw.io: змінна `DRAWIO_EXE`, інакше `%LOCALAPPDATA%\Programs\draw.io\draw.io.exe`, інакше `draw.io` у PATH.
 
 Збирання друкує попередження, кількість джерел, рисунків, таблиць, формул і джерела без посилань; помилки (невідомий ключ, дубль) мають вигляд `файл.md:рядок`. Діалект Markdown описано в докстрінгах `src/thesisdoc/blocks.py` і `inline.py`. Зміст оновлюється в Word при відкритті (підтвердити оновлення полів).
 

@@ -381,14 +381,14 @@ def test_toc_field_and_update_fields(tmp_path):
     assert heading.style.name == "Заголовок ЗМІСТ"  # не потрапляє у власний зміст
 
 
-def test_default_build_on_repo_stubs(tmp_path):
-    """Збірка двох заготовок із репозиторію працює (попередження про джерела очікувані)."""
+def test_default_build_on_repo(tmp_path):
+    """Збірка записки з репозиторію працює; кожне джерело або в списку, або в попередженні про нецитовані."""
     repo = Path(__file__).resolve().parents[1] / "thesis"
     out = tmp_path / "out.docx"
     result = build(repo, out)
     assert out.exists()
-    assert result.n_sources == 0
-    assert len(result.unused_sources) >= 39
+    n_entries = len(yaml.safe_load((repo / "sources.yaml").read_text(encoding="utf-8")))
+    assert result.n_sources + len(result.unused_sources) == n_entries
     doc = Document(str(out))
     assert find(doc, "ЗМІСТ")
     assert find(doc, "СПИСОК ВИКОРИСТАНИХ ДЖЕРЕЛ")

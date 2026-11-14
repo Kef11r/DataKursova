@@ -3,6 +3,8 @@ import pytest
 import torch
 
 from airthreat.models.hierarchical import INPUT_RANGE, GridTSKBlock, HierAnfisModel
+from airthreat.models.rules import describe_hier_rules, subnet_quality
+from airthreat.models.torch_train import AuxLoss, aux_loss, fit_torch
 from tests.model_helpers import fast_cfg, mae_ratio, synthetic_frame
 
 
@@ -113,3 +115,108 @@ def test_hier_projected_model_save_load_roundtrip(cfg, tmp_path):
     again = HierAnfisModel.load(path, cfg)
     np.testing.assert_allclose(again.predict(test), model.predict(test), atol=1e-6)
     assert _all_centers(again).min() >= INPUT_RANGE[0] and _all_centers(again).max() <= INPUT_RANGE[1]
+
+
+def _aux_cfg(cfg, weight: float):
+    """Легкий режим навчання (батч 256, до 6 епох) із заданим λ допоміжної втрати."""
+    light = cfg.with_training(batch_size=256, max_epochs=6, patience=3)
+    return light.model_copy(update={"experiment": light.experiment.model_copy(update={
+        "models": {**light.experiment.models, "hier_anfis": {"aux_weight": weight}}})})
+
+
+@pytest.fixture(scope="module")
+def small():
+    return synthetic_frame(800, 1), synthetic_frame(300, 2, "val"), synthetic_frame(300, 3, "test")
+
+
+def test_aux_labels_follow_label_factorisation(cfg, small):
+    """L · V · exp(−τ/τ0) з міток підмереж: «свої» мають V = 0, τ = NaN у терміновості."""
+    train = small[0]
+    model = HierAnfisModel(_aux_cfg(cfg, 0.3))
+    model.net = model.build_net()
+    lab = model.aux_labels(train)
+    assert list(lab.columns) == ["capability", "intent", "urgency"]
+    friendly = (train["class_code"] == "friendly").to_numpy()
+    assert friendly.any() and (~friendly).any()
+    assert (lab["intent"].to_numpy()[friendly] == 0).all() and (lab["intent"].to_numpy()[~friendly] > 0).all()
+    assert lab["urgency"].isna().to_numpy()[friendly].all() and lab["urgency"].notna().to_numpy()[~friendly].all()
+    assert lab["capability"].notna().all()
+    expected = np.exp(-train["tau_s"].to_numpy()[~friendly] / cfg.experiment.labels.tau0_s)
+    np.testing.assert_allclose(lab["urgency"].to_numpy()[~friendly], expected)
+    cruise = lab["capability"][train["class_code"] == "cruise"]
+    assert (cruise == cfg.threats.classes["cruise"].lethality).all()
+
+
+def test_aux_loss_ignores_undefined_labels_without_nan():
+    outs = torch.tensor([[0.2, 0.5], [0.4, 0.9], [0.6, 0.1]], requires_grad=True)
+    y = torch.tensor([[0.0, float("nan")], [1.0, float("nan")], [0.5, float("nan")]])
+    w = torch.tensor([1.0, 2.0, 1.0])
+    lval = aux_loss(outs, y, w)
+    manual = (1 * 0.2**2 + 2 * 0.6**2 + 1 * 0.1**2) / 4  # другий стовпець цілком NaN → внесок 0
+    assert lval.item() == pytest.approx(manual, rel=1e-5)
+    lval.backward()
+    assert torch.isfinite(outs.grad).all() and (outs.grad[:, 1] == 0).all()
+
+
+def test_zero_aux_weight_is_the_plain_path(cfg, small):
+    """λ = 0: навчання побітово таке саме, як без допоміжних втрат (і model-, і fit_torch-рівень)."""
+    train, val, test = small
+    zero = HierAnfisModel(_aux_cfg(cfg, 0.0)).fit(train, val)
+    plain_model = HierAnfisModel(_aux_cfg(cfg, 0.0))
+    plain_model.make_aux = lambda frame: None
+    plain = plain_model.fit(train, val)
+    assert np.array_equal(zero.predict(test), plain.predict(test))
+    assert "train_aux_loss" not in zero.history
+    # явний AuxLoss з вагою 0 теж не міняє навчання
+    tcfg = _aux_cfg(cfg, 0.0).experiment.training
+    nets = []
+    for with_aux in (False, True):
+        torch.manual_seed(tcfg.seed)
+        m = HierAnfisModel(_aux_cfg(cfg, 0.0))
+        m.pipeline = type(zero.pipeline)(cfg.experiment.features).fit(train)
+        m.net = m.build_net()
+        m.init_net(*m._xyw(train))
+        X, y, w = m._xyw(train)
+        Xv, yv, wv = m._xyw(val)
+        aux = AuxLoss(np.zeros((len(X), 1), dtype=np.float32), lambda x: (m.net(x), m.net(x)[:, None]), 0.0)
+        fit_torch(m.net, X, y, w, Xv, yv, wv, tcfg, tcfg.lr_anfis, project=m.project_params,
+                  aux=aux if with_aux else None)
+        nets.append(m.net.state_dict())
+    for a, b in zip(*(n.values() for n in nets)):
+        assert torch.equal(a, b)
+
+
+def test_aux_training_reduces_aux_loss_is_deterministic_and_roundtrips(cfg, small, tmp_path):
+    train, val, test = small
+    base = HierAnfisModel(_aux_cfg(cfg, 0.0)).fit(train, val)
+    model = HierAnfisModel(_aux_cfg(cfg, 1.0)).fit(train, val)
+    aux = model.history["train_aux_loss"]
+    assert len(aux) == model.history["epochs"] and np.isfinite(aux).all()
+    assert aux[-1] < aux[0]
+    assert not np.array_equal(base.predict(test), model.predict(test))
+    again = HierAnfisModel(_aux_cfg(cfg, 1.0)).fit(train, val)  # детермінізм
+    assert np.array_equal(model.predict(test), again.predict(test))
+    model.save(tmp_path / "h.pt")  # λ зберігається разом із параметрами моделі
+    loaded = HierAnfisModel.load(tmp_path / "h.pt", cfg)
+    assert loaded.aux_weight == pytest.approx(1.0)
+    np.testing.assert_allclose(loaded.predict(test), model.predict(test), atol=1e-6)
+
+
+def test_undefined_tau_gives_finite_training(cfg, small):
+    """Усі τ невизначені: терміновість не входить у втрату, навчання скінченне."""
+    train, val, _ = small
+    model = HierAnfisModel(_aux_cfg(cfg, 1.0)).fit(train.assign(tau_s=np.nan), val)
+    assert np.isfinite(model.history["train_loss"]).all() and np.isfinite(model.history["train_aux_loss"]).all()
+    assert np.isfinite(model.predict(val)).all()
+
+
+def test_subnet_quality_table(hier, data):
+    train, val, _ = data
+    quality = subnet_quality(hier, val)
+    assert quality["subnet"].tolist() == ["capability", "intent", "urgency"]
+    friendly = (val["class_code"] == "friendly").sum()
+    assert quality["n_rows"].tolist() == [len(val), len(val), len(val) - friendly]
+    assert quality["mae"].between(0, 1).all() and quality["pearson"].between(-1, 1).all()
+    text = describe_hier_rules(hier, train, val)
+    assert "## Якість підмереж" in text and "| спроможність |" in text and "| терміновість |" in text
+    assert "## Якість підмереж" not in describe_hier_rules(hier, train)

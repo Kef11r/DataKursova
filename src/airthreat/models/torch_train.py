@@ -6,6 +6,7 @@ import copy
 import math
 from abc import abstractmethod
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
 
@@ -39,13 +40,38 @@ def _val_metric(out: torch.Tensor, y: torch.Tensor, w: torch.Tensor, kind: str) 
     return float((w * per).sum() / w.sum())
 
 
+@dataclass
+class AuxLoss:
+    """Допоміжні цілі проміжних виходів мережі для fit_torch (лише для loss="mse").
+
+    targets — (n, K) мітки K проміжних виходів для рядків train; NaN означає «мітка не визначена»:
+    такий рядок не входить у втрату свого виходу. forward(x) → (підсумковий вихід (B,), проміжні виходи (B, K)).
+    weight — λ у втраті MSE(підсумок) + λ · Σ_k MSE_k, де кожна MSE_k зважена тими самими вагами рядків.
+    """
+
+    targets: np.ndarray
+    forward: Callable[[torch.Tensor], tuple[torch.Tensor, torch.Tensor]]
+    weight: float
+
+
+def aux_loss(outs: torch.Tensor, y: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
+    """Σ_k зважена MSE по K виходах (B, K) проти міток (B, K); рядки з міткою NaN пропускаються.
+    Якщо в батчі в стовпця k немає визначених міток, його внесок 0 (без NaN у втраті й градієнтах)."""
+    defined = torch.isfinite(y)
+    wk = w[:, None] * defined
+    per = (outs - torch.where(defined, y, torch.zeros_like(y))) ** 2
+    return ((wk * per).sum(dim=0) / wk.sum(dim=0).clamp_min(torch.finfo(wk.dtype).tiny)).sum()
+
+
 def fit_torch(net: nn.Module, X, y, w, Xv, yv, wv, tcfg: TrainingConfig, lr: float, loss: str = "mse",
-              project: Callable[[], None] | None = None) -> dict:
+              project: Callable[[], None] | None = None, aux: AuxLoss | None = None) -> dict:
     """Adam на зваженій MSE (loss="mse") або перехресній ентропії (loss="ce").
 
     Рання зупинка за зваженою MAE (або CE) на val з терпінням tcfg.patience; після навчання
     в net лишається стан найкращої епохи. Порядок батчів задає torch.Generator із tcfg.seed.
     Необов'язковий project() викликається після кожного opt.step() (проєкція параметрів у допустиму область).
+    Необов'язкові aux із додатною вагою додають до втрати допоміжні цілі проміжних виходів; рання зупинка
+    лишається за MAE підсумкового виходу. При aux=None чи aux.weight = 0 шлях навчання той самий, що й без aux.
     """
     gen = torch.Generator().manual_seed(tcfg.seed)
     ydt = torch.long if loss == "ce" else torch.float32
@@ -55,16 +81,29 @@ def fit_torch(net: nn.Module, X, y, w, Xv, yv, wv, tcfg: TrainingConfig, lr: flo
     wt, wvt = torch.tensor(np.asarray(w), dtype=torch.float32), torch.tensor(np.asarray(wv), dtype=torch.float32)
     opt = torch.optim.Adam([p for p in net.parameters() if p.requires_grad], lr=lr)
     best_metric, best_epoch, best_state, bad = math.inf, 0, copy.deepcopy(net.state_dict()), 0
+    use_aux = aux is not None and aux.weight > 0
+    if use_aux and loss != "mse":
+        raise ValueError("допоміжні цілі підтримано лише для loss=\"mse\"")
+    at = torch.tensor(np.asarray(aux.targets), dtype=torch.float32) if use_aux else None
     hist: dict[str, list[float]] = {"train_loss": [], "val_metric": []}
+    if use_aux:
+        hist["train_aux_loss"] = []
     n = Xt.shape[0]
     epoch = 0
     for epoch in range(1, tcfg.max_epochs + 1):
         net.train()
         perm = torch.randperm(n, generator=gen)
-        total = 0.0
+        total, total_aux = 0.0, 0.0
         for s in range(0, n, tcfg.batch_size):
             b = perm[s : s + tcfg.batch_size]
-            lval = _loss(net(Xt[b]), yt[b], wt[b], loss)
+            if use_aux:
+                final, outs = aux.forward(Xt[b])
+                lmain = _loss(final, yt[b], wt[b], loss)
+                laux = aux_loss(outs, at[b], wt[b])
+                lval = lmain + aux.weight * laux
+                total_aux += laux.item() * b.numel()
+            else:
+                lval = _loss(net(Xt[b]), yt[b], wt[b], loss)
             opt.zero_grad()
             lval.backward()
             opt.step()
@@ -75,6 +114,8 @@ def fit_torch(net: nn.Module, X, y, w, Xv, yv, wv, tcfg: TrainingConfig, lr: flo
         train_loss = total / max(n, 1)
         vm = _val_metric(batched_predict(net, Xvt), yvt, wvt, loss) if Xvt.shape[0] else train_loss
         hist["train_loss"].append(train_loss)
+        if use_aux:
+            hist["train_aux_loss"].append(total_aux / max(n, 1))
         hist["val_metric"].append(vm)
         if vm < best_metric - 1e-6:
             best_metric, best_epoch, best_state, bad = vm, epoch, copy.deepcopy(net.state_dict()), 0
@@ -108,6 +149,10 @@ class TorchThreatModel(ThreatModel):
     def project_params(self) -> None:
         """Проєкція параметрів у допустиму область після кожного кроку оптимізатора (за замовчуванням нічого)."""
 
+    def make_aux(self, train) -> AuxLoss | None:
+        """Допоміжні цілі проміжних виходів для навчання на train (за замовчуванням їх немає)."""
+        return None
+
     def extra_state(self) -> dict:
         return {}
 
@@ -130,7 +175,7 @@ class TorchThreatModel(ThreatModel):
         self.net = self.build_net()
         self.init_net(X, y, w)
         self.history = fit_torch(self.net, X, y, w, Xv, yv, wv, tcfg, getattr(tcfg, self.lr_field),
-                                project=self.project_params)
+                                project=self.project_params, aux=self.make_aux(train))
         return self
 
     def predict(self, df) -> np.ndarray:

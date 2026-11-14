@@ -133,9 +133,42 @@ def hier_activity(model, train: pd.DataFrame, eps: float = ACTIVE_EPS) -> dict[s
             for name, inputs in model.net.inputs.items()}
 
 
-def describe_hier_rules(model, train: pd.DataFrame) -> str:
+def subnet_quality(model, df: pd.DataFrame) -> pd.DataFrame:
+    """Якість підмереж: для кожної підмережі з допоміжною міткою — кількість рядків із визначеною міткою,
+    MAE і кореляція Пірсона її виходу з міткою (без ваг рядків). Рядки з невизначеною міткою пропускаються;
+    кореляція NaN, якщо вихід або мітка сталі чи рядків менше двох."""
+    labels, outs = model.aux_labels(df), model.block_outputs(df)
+    rows = []
+    for name in labels.columns:
+        y, p = labels[name].to_numpy(dtype=float), outs[name].to_numpy(dtype=float)
+        ok = np.isfinite(y)
+        y, p = y[ok], p[ok]
+        const = y.size < 2 or np.ptp(y) == 0 or np.ptp(p) == 0
+        rows.append({"subnet": name, "n_rows": int(y.size),
+                     "mae": float(np.abs(p - y).mean()) if y.size else float("nan"),
+                     "pearson": float("nan") if const else float(np.corrcoef(y, p)[0, 1])})
+    return pd.DataFrame(rows, columns=["subnet", "n_rows", "mae", "pearson"])
+
+
+def subnet_quality_markdown(quality: pd.DataFrame, split: str) -> list[str]:
+    """Рядки Markdown з таблицею якості підмереж (NaN показано як «—»)."""
+    def cell(v: float) -> str:
+        return "—" if not np.isfinite(v) else f"{v:.3f}"
+
+    lines = ["", "## Якість підмереж", "",
+             f"Вихід кожної підмережі порівняно з її проміжною міткою на вибірці {split} (без ваг рядків): "
+             "спроможність — летальність класу, спрямованість — цінність справжнього об'єкта удару, "
+             "терміновість — exp(−τ/τ0) лише для рядків із визначеним τ.", "",
+             "| Підмережа | Рядків | MAE | Кореляція Пірсона |", "|---|---|---|---|"]
+    for r in quality.itertuples(index=False):
+        lines.append(f"| {BLOCK_NAMES_UK.get(r.subnet, r.subnet)} | {r.n_rows} | {cell(r.mae)} | {cell(r.pearson)} |")
+    return lines
+
+
+def describe_hier_rules(model, train: pd.DataFrame, val: pd.DataFrame | None = None) -> str:
     """Markdown: для кожного блоку — терми входів і активні правила за спаданням висновку; правила, що не
-    активуються на train, — окремим підрозділом. Активність міряється на train (поріг ACTIVE_EPS)."""
+    активуються на train, — окремим підрозділом. Активність міряється на train (поріг ACTIVE_EPS).
+    Якщо передано val, наприкінці додається таблиця «Якість підмереж» на val."""
     net, pipe = model.net, model.pipeline
     activity = hier_activity(model, train)
     lines = [
@@ -185,12 +218,14 @@ def describe_hier_rules(model, train: pd.DataFrame) -> str:
                 terms, value = table[r]
                 lines.append(f"- {rule_text(terms)}, ТО {out_name} = {value:.2f} "
                              f"(макс. сила {act.rule_max[r]:.4f})")
+    if val is not None:
+        lines += subnet_quality_markdown(subnet_quality(model, val), "val")
     return "\n".join(lines) + "\n"
 
 
-def write_rules(model, train: pd.DataFrame, path: Path | str) -> Path:
-    """Записує describe_hier_rules(model, train) у файл path (каталог створюється)."""
+def write_rules(model, train: pd.DataFrame, path: Path | str, val: pd.DataFrame | None = None) -> Path:
+    """Записує describe_hier_rules(model, train, val) у файл path (каталог створюється)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(describe_hier_rules(model, train), encoding="utf-8")
+    path.write_text(describe_hier_rules(model, train, val), encoding="utf-8")
     return path

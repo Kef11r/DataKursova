@@ -9,15 +9,18 @@ import pandas as pd
 import torch
 from torch import nn
 
+from airthreat.assets import asset_values
 from airthreat.columns import FEATURE_COLUMNS
 from airthreat.models.mf import grid_centers, init_sigmas, inv_softplus, sigma_from_raw
-from airthreat.models.torch_train import TorchThreatModel
+from airthreat.models.torch_train import AuxLoss, TorchThreatModel
 
 PRIOR_CLIP = (0.02, 0.98)
 # Усі входи блоків лежать у [0, 1]: ознаки масштабовано FeaturePipeline, виходи підблоків і E[L] — імовірнісні.
 # Центр терма поза цим відрізком означає мертвий терм, тож після кроку оптимізатора центри повертають у межі.
 INPUT_RANGE = (0.0, 1.0)
 FINAL_PRIOR = {"iff": -1}  # решта входів підсумкового блоку збільшують загрозу (+1)
+# Підмережі, для яких є допоміжна мітка: множники мітки загрози L · V · exp(−τ/τ0) (airthreat/labels.py)
+AUX_SUBNETS = ("capability", "intent", "urgency")
 
 
 def _logit(p: np.ndarray) -> np.ndarray:
@@ -144,6 +147,42 @@ class HierAnfisModel(TorchThreatModel):
 
     def project_params(self) -> None:
         self.net.project_()
+
+    @property
+    def aux_weight(self) -> float:
+        """λ допоміжної втрати з models.hier_anfis.aux_weight; 0 — навчання лише за підсумковим виходом."""
+        return float(self.params.get("aux_weight", 0.0))
+
+    def aux_subnets(self) -> list[str]:
+        """Підмережі моделі, що мають допоміжну мітку, у порядку net.sub."""
+        return [k for k in self.net.sub if k in AUX_SUBNETS]
+
+    def aux_labels(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Проміжні мітки підмереж для рядків df (колонки — назви підмереж, NaN — мітка не визначена):
+        capability — летальність класу L; intent — цінність справжнього об'єкта V (0, якщо об'єкта удару
+        немає); urgency — exp(−τ/τ0), NaN, якщо τ не визначено (немає об'єкта удару)."""
+        cfg = self.cfg
+        lethality = {code: c.lethality for code, c in cfg.threats.classes.items()}
+        values = asset_values(cfg.assets)
+        L = df["class_code"].map(lethality).astype(float).to_numpy()
+        asset = pd.to_numeric(df["true_asset_id"], errors="coerce")
+        V = asset.map(values).astype(float).fillna(0.0).to_numpy()
+        tau = df["tau_s"].to_numpy(dtype=float)
+        urgency = np.exp(-tau / cfg.experiment.labels.tau0_s)  # NaN лишається NaN
+        cols = {"capability": L, "intent": V, "urgency": urgency}
+        return pd.DataFrame({k: cols[k] for k in self.aux_subnets()}, index=df.index)
+
+    def make_aux(self, train: pd.DataFrame) -> AuxLoss | None:
+        if self.aux_weight <= 0:
+            return None
+        net, names = self.net, self.aux_subnets()
+
+        def forward(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+            final, outs = net.forward_with_blocks(x)
+            return final, torch.stack([outs[k] for k in names], dim=1)
+
+        targets = self.aux_labels(train).to_numpy(dtype=np.float32)
+        return AuxLoss(targets=targets, forward=forward, weight=self.aux_weight)
 
     def extra_state(self) -> dict:
         return {"blocks": self.blocks_spec}

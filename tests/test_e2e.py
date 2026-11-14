@@ -22,6 +22,8 @@ def test_run_all_fast(tmp_path):
     hier = metrics[metrics["model"] == "hier_anfis"]
     assert (hier["latency_ms"] < 1000).all()  # критерій успіху 3: 500 треків швидше за 1 с
     assert (rep / "metrics.md").exists() and (rep / "rules_hier_anfis.md").exists()
+    rules = (rep / "rules_hier_anfis.md").read_text(encoding="utf-8")
+    assert "## Якість підмереж" in rules and "| терміновість |" in rules
     for name in ("model_comparison.png", "threat_timelines.png", "hier_membership.png"):
         assert (rep / "figures" / name).exists()
     assert len(list((rep / "figures").glob("scenario_*.png"))) == 1

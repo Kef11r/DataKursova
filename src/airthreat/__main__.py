@@ -67,10 +67,10 @@ def cmd_rules(args: argparse.Namespace, cfg: Config) -> None:
     model = load_model(p["artifacts"], "hier_anfis", cfg)
     con = connect(p["db"], read_only=True)
     try:
-        train = load_mart(con, ["train"])
+        train, val = load_mart(con, ["train"]), load_mart(con, ["val"])
     finally:
         con.close()
-    print(f"правила: {write_rules(model, train, p['reports'] / 'rules_hier_anfis.md')}")
+    print(f"правила: {write_rules(model, train, p['reports'] / 'rules_hier_anfis.md', val)}")
 
 
 def cmd_plot_scenario(args: argparse.Namespace, cfg: Config) -> None:

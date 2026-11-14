@@ -52,6 +52,10 @@ def synthetic_frame(n: int, seed: int, split: str = "train") -> pd.DataFrame:
     })
     df["threat_true"] = lethality * df.obj_value * np.exp(-df.ttg_min / 20) * np.exp(-df.cpa_km / 25)
     df["level_true"] = np.digitize(df.threat_true, [0.15, 0.35, 0.6])
+    # справжній об'єкт удару й τ, як у вітрині: свої (friendly) їх не мають (NA / NaN); без випадкових чисел
+    df["true_asset_id"] = pd.array(np.where(friendly, 0, df.target_id % 5 + 1), dtype="Int64")
+    df.loc[friendly, "true_asset_id"] = pd.NA
+    df["tau_s"] = np.where(friendly, np.nan, df.ttg_min * 60.0)
     df["sample_weight"] = 1.0
     return df
 

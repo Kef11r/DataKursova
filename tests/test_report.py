@@ -15,7 +15,7 @@ from airthreat.evaluation.plots import (
     DPI, break_gaps, draw_scenario_map, pick_example_targets, plot_model_comparison, plot_scenario_map, segment_hits_box,
     short_number,
 )
-from airthreat.evaluation.report import evaluate, metrics_markdown
+from airthreat.evaluation.report import evaluate, metrics_markdown, registry_order
 from airthreat.models.hierarchical import HierAnfisModel
 from airthreat.models.rules import (
     INACTIVE_LABEL, active_term_labels, block_activity, describe_hier_rules, rules_word, term_labels, term_names,
@@ -106,6 +106,24 @@ def test_metrics_markdown_marks_undefined_values(cfg):
     cells = [c.strip() for c in line.strip("|").split("|")]
     assert cells == ["Ієрархічна ANFIS", "0.100", "0.200", "0.900", "0.500", "—", "0.400", "0.800", "—",
                      "0.950", "—", "7.6", "192", "120"]
+
+
+def test_registry_order_ignores_model_key_and_keeps_unknown_last():
+    models = pd.DataFrame({"model_key": [1, 2, 3, 8, 9], "code": ["heuristic", "mamdani", "hier_anfis",
+                                                                   "heuristic_iff", "extra"]})
+    shuffled = models.iloc[[3, 4, 0, 2, 1]]
+    assert registry_order(shuffled, "code")["code"].tolist() == [
+        "heuristic", "heuristic_iff", "mamdani", "hier_anfis", "extra"]
+
+
+def test_metrics_markdown_lists_models_in_registry_order(cfg):
+    base = {"split": "test", "n_rows": 10, "n_snapshots": 2, "mae": 0.1, "rmse": 0.2, "level_accuracy": 0.9,
+            "macro_f1": 0.5, "recall_critical": 0.1, "kendall_tau": 0.4, "ndcg_at_10": 0.8, "top10_recall": 0.5,
+            "budget_at_5": 0.95, "budget_at_10": 0.9, "latency_ms": 1.0, "n_params": 1, "n_rules": 0,
+            "class_accuracy": NAN}
+    metrics = pd.DataFrame([{**base, "model": m} for m in ("heuristic", "mamdani", "heuristic_iff")])
+    rows = [s for s in metrics_markdown(metrics, cfg.experiment.metrics).splitlines() if s.startswith("| ") and "---" not in s]
+    assert [r.split("|")[1].strip() for r in rows[1:]] == ["Евристика", "Евристика×(1−IFF)", "Мамдані"]
 
 
 def test_break_gaps_splits_line_where_track_was_lost():

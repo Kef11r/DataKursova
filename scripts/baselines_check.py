@@ -23,6 +23,7 @@ from airthreat.evaluation.metrics import (
     budget_ratio, level_metrics, ranking_metric_names, ranking_metrics, regression_metrics, snapshot_groups,
 )
 from airthreat.evaluation.plots import CLASS_LABELS, MODEL_LABELS
+from airthreat.evaluation.report import registry_order
 from airthreat.geometry import radio_horizon_m
 from airthreat.warehouse.etl import connect, load_mart
 
@@ -119,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         mart = load_mart(con, list(SPLITS))
         train = load_mart(con, ["train"])
-        models = con.execute("SELECT model_key, code FROM dim_model ORDER BY model_key").df()
+        models = registry_order(con.execute("SELECT model_key, code FROM dim_model ORDER BY model_key").df(), "code")
         preds = con.execute("SELECT model_key, update_key, threat_pred, level_pred FROM fact_prediction").df()
         coverage = con.execute(
             """SELECT c.class_code, count(*) AS n_targets, count(u.n) AS n_tracked, coalesce(sum(u.n), 0) AS n_rows,
@@ -147,8 +148,8 @@ def main(argv: list[str] | None = None) -> int:
         a = mart[["update_key"]].merge(preds[preds["model_key"] == m.model_key].drop(columns="model_key"),
                                        on="update_key", how="left")
         threat[m.code], level[m.code] = a["threat_pred"].to_numpy(float), a["level_pred"].to_numpy()
-    codes = list(threat)  # усі моделі зі сховища, зокрема «Евристика × (1 − IFF)»
-    label = {**MODEL_LABELS, "heuristic_iff": "Евристика × (1 − IFF)"}  # повна назва для таблиць
+    codes = list(threat)  # усі моделі зі сховища в порядку реєстру, зокрема heuristic_iff
+    label = MODEL_LABELS  # ті самі назви, що в metrics.md і на графіках
     names = ranking_metric_names(mcfg)
     mask = {s: (mart["split"] == s).to_numpy() for s in SPLITS}
     part = {s: mart.loc[mask[s]] for s in SPLITS}

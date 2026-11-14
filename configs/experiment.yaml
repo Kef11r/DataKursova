@@ -33,7 +33,7 @@ models:
   mlp: {hidden: [64, 64]}
   gbm: {max_iter: 300, learning_rate: 0.1}
   flat_anfis: {n_rules: 24, fcm_sample: 20000}
-  hier_anfis: {aux_weight: 0.0}  # λ допоміжної втрати підмереж; 0 — лише підсумок (обрано за val Б5 на full, див. звіт задачі 4)
+  hier_anfis: {aux_weight: 0.0}  # λ допоміжної втрати підмереж; 0 — лише підсумок (обрано за val Б5 на full, докладно в docs/experiments/2026-11-14-hier-aux-loss.md)
   two_stage:
     stage1_rules: 16
     stage1_inputs: [speed_mps, altitude_m, climb_rate_mps, rcs_dbsm, maneuver_dps, iff]

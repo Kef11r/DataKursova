@@ -150,8 +150,8 @@ def subnet_quality(model, df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["subnet", "n_rows", "mae", "pearson"])
 
 
-def subnet_quality_markdown(quality: pd.DataFrame, split: str) -> list[str]:
-    """Рядки Markdown з таблицею якості підмереж (NaN показано як «—»)."""
+def subnet_quality_markdown(quality: pd.DataFrame, split: str, aux_weight: float) -> list[str]:
+    """Рядки Markdown з таблицею якості підмереж (NaN показано як «—») і реченням про λ допоміжної втрати."""
     def cell(v: float) -> str:
         return "—" if not np.isfinite(v) else f"{v:.3f}"
 
@@ -159,6 +159,10 @@ def subnet_quality_markdown(quality: pd.DataFrame, split: str) -> list[str]:
              f"Вихід кожної підмережі порівняно з її проміжною міткою на вибірці {split} (без ваг рядків): "
              "спроможність — летальність класу, спрямованість — цінність справжнього об'єкта удару, "
              "терміновість — exp(−τ/τ0) лише для рядків із визначеним τ.", "",
+             (f"Вага допоміжної втрати підмереж λ = {aux_weight:g}: підмережі навчалися і за цими проміжними "
+              "мітками." if aux_weight > 0 else
+              "Вага допоміжної втрати підмереж λ = 0: підмережі не навчалися за цими проміжними мітками, тож числа "
+              "показують, наскільки добре непідконтрольні підмережі самі випадково відстежують їх."), "",
              "| Підмережа | Рядків | MAE | Кореляція Пірсона |", "|---|---|---|---|"]
     for r in quality.itertuples(index=False):
         lines.append(f"| {BLOCK_NAMES_UK.get(r.subnet, r.subnet)} | {r.n_rows} | {cell(r.mae)} | {cell(r.pearson)} |")
@@ -176,7 +180,7 @@ def describe_hier_rules(model, train: pd.DataFrame, val: pd.DataFrame | None = N
         "",
         "Висновок правила — число в [0, 1]. Активні правила кожного блоку впорядковано за спаданням висновку.",
         "Центри термів ознак подано у фізичних одиницях, входів-підблоків — у шкалі 0…1.",
-        "«≤» і «≥» позначають терм, центр якого після навчання вийшов за межу шкали.",
+        "Під час навчання центри термів утримуються в шкалі 0…1 (проєкція після кожного кроку оптимізатора).",
         f"Активність міряється на навчальній вибірці (train, {len(train)} рядків): терм активний, якщо його "
         f"максимальна належність не менша за {ACTIVE_EPS}; правило активне, якщо його нормалізована сила "
         f"хоч раз сягає {ACTIVE_EPS}. Назви термів дано за рангом центру серед активних термів входу; "
@@ -190,12 +194,10 @@ def describe_hier_rules(model, train: pd.DataFrame, val: pd.DataFrame | None = N
                       f"з них активних {block.n_rules - n_dead})", "", "Терми входів:"]
         for d, inp in enumerate(inputs):
             centers = block.centers[d].detach().numpy().astype(float)
-            u = np.clip(centers, 0.0, 1.0)
-            values = u if inp in net.sub else pipe.inverse(inp, u)
-            signs = np.where(centers < 0.0, "≤", np.where(centers > 1.0, "≥", "≈"))
+            values = centers if inp in net.sub else pipe.inverse(inp, centers)
             unit = f", {UNITS[inp]}" if UNITS.get(inp) else ""
             terms = "; ".join(
-                f"{act.labels[d][k]} {signs[k]} {_fmt(float(values[k]))}"
+                f"{act.labels[d][k]} ≈ {_fmt(float(values[k]))}"
                 + ("" if act.term_active[d][k] else f" (макс. належність {act.term_max[d][k]:.3f})")
                 for k in np.argsort(centers, kind="stable"))
             lines.append(f"- {input_name_uk(inp)}{unit}: {terms}")
@@ -219,7 +221,7 @@ def describe_hier_rules(model, train: pd.DataFrame, val: pd.DataFrame | None = N
                 lines.append(f"- {rule_text(terms)}, ТО {out_name} = {value:.2f} "
                              f"(макс. сила {act.rule_max[r]:.4f})")
     if val is not None:
-        lines += subnet_quality_markdown(subnet_quality(model, val), "val")
+        lines += subnet_quality_markdown(subnet_quality(model, val), "val", model.aux_weight)
     return "\n".join(lines) + "\n"
 
 

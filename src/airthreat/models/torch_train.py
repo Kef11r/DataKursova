@@ -85,6 +85,8 @@ def fit_torch(net: nn.Module, X, y, w, Xv, yv, wv, tcfg: TrainingConfig, lr: flo
     if use_aux and loss != "mse":
         raise ValueError("допоміжні цілі підтримано лише для loss=\"mse\"")
     at = torch.tensor(np.asarray(aux.targets), dtype=torch.float32) if use_aux else None
+    if use_aux and at.shape[0] != Xt.shape[0]:
+        raise ValueError(f"допоміжних міток {at.shape[0]} рядків, а навчальних рядків {Xt.shape[0]}")
     hist: dict[str, list[float]] = {"train_loss": [], "val_metric": []}
     if use_aux:
         hist["train_aux_loss"] = []

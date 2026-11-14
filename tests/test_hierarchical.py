@@ -186,6 +186,16 @@ def test_zero_aux_weight_is_the_plain_path(cfg, small):
         assert torch.equal(a, b)
 
 
+def test_aux_targets_must_match_training_rows(cfg):
+    """Кількість рядків допоміжних міток має збігатися з навчальними рядками."""
+    net = torch.nn.Linear(2, 1)
+    X, y, w = np.zeros((10, 2)), np.zeros(10), np.ones(10)
+    tcfg = cfg.experiment.training
+    aux = AuxLoss(np.zeros((9, 1), dtype=np.float32), lambda x: (net(x)[:, 0], net(x)), 1.0)
+    with pytest.raises(ValueError, match="допоміжних міток"):
+        fit_torch(net, X, y, w, X, y, w, tcfg, tcfg.lr_anfis, aux=aux)
+
+
 def test_aux_training_reduces_aux_loss_is_deterministic_and_roundtrips(cfg, small, tmp_path):
     train, val, test = small
     base = HierAnfisModel(_aux_cfg(cfg, 0.0)).fit(train, val)
@@ -194,6 +204,7 @@ def test_aux_training_reduces_aux_loss_is_deterministic_and_roundtrips(cfg, smal
     assert len(aux) == model.history["epochs"] and np.isfinite(aux).all()
     assert aux[-1] < aux[0]
     assert not np.array_equal(base.predict(test), model.predict(test))
+    assert "λ = 1: підмережі навчалися" in describe_hier_rules(model, train, val)
     again = HierAnfisModel(_aux_cfg(cfg, 1.0)).fit(train, val)  # детермінізм
     assert np.array_equal(model.predict(test), again.predict(test))
     model.save(tmp_path / "h.pt")  # λ зберігається разом із параметрами моделі
@@ -219,4 +230,5 @@ def test_subnet_quality_table(hier, data):
     assert quality["mae"].between(0, 1).all() and quality["pearson"].between(-1, 1).all()
     text = describe_hier_rules(hier, train, val)
     assert "## Якість підмереж" in text and "| спроможність |" in text and "| терміновість |" in text
+    assert "λ = 0:" in text and "не навчалися за цими проміжними мітками" in text
     assert "## Якість підмереж" not in describe_hier_rules(hier, train)

@@ -15,7 +15,7 @@ from airthreat.evaluation.metrics import (
 from airthreat.evaluation.plots import (
     MODEL_LABELS, plot_membership_functions, plot_model_comparison, plot_scenario_map, plot_threat_timelines,
 )
-from airthreat.models.registry import load_model
+from airthreat.models.registry import MODEL_CLASSES, load_model
 from airthreat.warehouse.etl import connect, load_mart
 
 EVAL_SPLITS = ("val", "test", "ood")
@@ -24,6 +24,14 @@ SPLIT_TITLES = {"test": "Тестові сценарії", "ood": "Сценар�
                 "val": "Валідаційні сценарії"}
 TIMELINE_MODELS = ("hier_anfis", "heuristic")
 NAN = float("nan")
+
+
+def registry_order(df: pd.DataFrame, column: str) -> pd.DataFrame:
+    """Рядки df у порядку реєстру моделей MODEL_CLASSES за колонкою column (код моделі), а не за model_key
+    у сховищі; невідомі коди — в кінці, порядок усередині групи зберігається."""
+    rank = {code: i for i, code in enumerate(MODEL_CLASSES)}
+    key = df[column].map(lambda code: rank.get(code, len(rank)))
+    return df.iloc[np.argsort(key.to_numpy(), kind="stable")]
 
 
 def _cell(v, digits: int = 3) -> str:
@@ -64,7 +72,7 @@ def metrics_markdown(metrics: pd.DataFrame, mcfg: MetricsConfig) -> str:
     out = ["# Метрики моделей", ""]
     count_titles = {c: titles[c] for c in ranking_metric_names(mcfg)}
     for split in REPORT_ORDER:
-        part = metrics[metrics["split"] == split]
+        part = registry_order(metrics[metrics["split"] == split], "model")
         if part.empty:
             continue
         out += [f"## {SPLIT_TITLES[split]}", "",
@@ -97,7 +105,8 @@ def evaluate(cfg: Config, db_path: Path | str, artifacts_dir: Path | str, report
     try:
         mart = load_mart(con, list(EVAL_SPLITS))
         train = load_mart(con, ["train"])
-        models = con.execute("SELECT model_key, code, n_params, n_rules FROM dim_model ORDER BY model_key").df()
+        models = registry_order(
+            con.execute("SELECT model_key, code, n_params, n_rules FROM dim_model ORDER BY model_key").df(), "code")
         preds = con.execute("SELECT model_key, update_key, threat_pred, level_pred FROM fact_prediction").df()
     finally:
         con.close()

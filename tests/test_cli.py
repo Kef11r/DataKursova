@@ -115,3 +115,18 @@ def test_dw_check_without_raw_data_names_generate(smoke_dw, tmp_path, capsys):
     assert main(args) == 1
     assert "спершу виконайте generate --dataset smoke" in capsys.readouterr().err
     assert not (tmp_path / "rep").exists()
+
+
+def test_dw_check_with_nothing_built_names_generate_first(tmp_path, capsys):
+    assert main(_args(tmp_path, "dw-check")) == 1
+    err = capsys.readouterr().err
+    assert "спершу виконайте generate --dataset smoke" in err and "build-dw" not in err
+
+
+@pytest.mark.parametrize("repeats", ["0", "-3"])
+def test_dw_check_rejects_repeats_below_one(tmp_path, capsys, repeats):
+    with pytest.raises(SystemExit) as stop:
+        main(_args(tmp_path, "dw-check", "--repeats", repeats))
+    assert stop.value.code == 2
+    assert "--repeats" in capsys.readouterr().err
+    assert not (tmp_path / "rep").exists()

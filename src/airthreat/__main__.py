@@ -108,6 +108,13 @@ COMMANDS = {
 }
 
 
+def _positive_int(text: str) -> int:
+    n = int(text)
+    if n < 1:
+        raise argparse.ArgumentTypeError("має бути ≥ 1")
+    return n
+
+
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--config-dir", default="configs")
@@ -132,7 +139,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("olap", parents=[common], help="OLAP-запити сховища: таблиці markdown у звіті")
     dw_check = sub.add_parser("dw-check", parents=[common],
                               help="перевірка сховища: повнота, цілісність, еталон проти запитів, ефективність")
-    dw_check.add_argument("--repeats", type=int, default=5, help="повторів виміру часу кожного запиту (≥ 1)")
+    dw_check.add_argument("--repeats", type=_positive_int, default=5, help="повторів виміру часу кожного запиту (≥ 1)")
     sub.add_parser("plot-scenario", parents=[common, scenario], help="мапа траєкторій одного сценарію")
     run_all = sub.add_parser("run-all", parents=[common, fast, scenario], help="усі кроки від генерації до звіту")
     run_all.set_defaults(models=None)
@@ -157,12 +164,7 @@ def _missing_step(args: argparse.Namespace) -> str | None:
 
     p = _paths(args)
     ds = args.dataset
-    if args.command == "build-dw":
-        missing = missing_raw_patterns(p["raw"])
-        if missing:
-            return (f"немає сирих даних набору {ds} (бракує: {', '.join(missing)}): "
-                    f"спершу виконайте generate --dataset {ds}")
-    if args.command == "dw-check":
+    if args.command in ("build-dw", "dw-check"):  # спершу сирі дані, потім сховище
         missing = missing_raw_patterns(p["raw"])
         if missing:
             return (f"немає сирих даних набору {ds} (бракує: {', '.join(missing)}): "

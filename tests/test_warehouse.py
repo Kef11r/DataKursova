@@ -83,7 +83,7 @@ def test_mart_has_features_and_split(smoke_dw):
 
 
 def test_query_files_present():
-    assert len(list(QUERY_DIR.glob("*.sql"))) == 6
+    assert len(list(QUERY_DIR.glob("*.sql"))) == 8
 
 
 @pytest.mark.parametrize("name", sorted(p.name for p in QUERY_DIR.glob("*.sql")))
@@ -96,6 +96,53 @@ def test_olap_queries_run(smoke_dw, name):
     assert isinstance(df, pd.DataFrame)
     if not name.startswith("06"):
         assert len(df) > 0
+
+
+def _run(db, name):
+    con = connect(db, read_only=True)
+    try:
+        return run_query_file(con, name)
+    finally:
+        con.close()
+
+
+def test_cumulative_ends_at_total_critical(smoke_dw):
+    con = connect(smoke_dw, read_only=True)
+    try:
+        df = run_query_file(con, "07_cumulative_critical.sql")
+        expected = con.execute(
+            "SELECT s.scenario_id, count(*) FILTER (WHERE f.level_true = 3) AS n_critical "
+            "FROM fact_track_update f JOIN dim_scenario s ON s.scenario_key = f.scenario_key "
+            "WHERE s.split = 'test' GROUP BY s.scenario_id"
+        ).df().set_index("scenario_id")["n_critical"]
+    finally:
+        con.close()
+    assert len(df) > 0
+    assert set(df.scenario_id) == set(expected.index)
+    last = df.sort_values(["scenario_id", "window_idx"]).groupby("scenario_id").tail(1).set_index("scenario_id")
+    assert (last["cum_critical"] == expected.reindex(last.index)).all()
+    assert df.groupby("scenario_id")["cum_critical"].apply(lambda s: s.is_monotonic_increasing).all()
+    assert (df["n_critical"] <= df["n_updates"]).all()
+
+
+def test_prev_window_first_is_null_and_delta_consistent(smoke_dw):
+    df = _run(smoke_dw, "08_prev_window_compare.sql")
+    assert len(df) > 0
+    first = df.sort_values(["scenario_id", "window_idx"]).groupby("scenario_id").head(1)
+    assert first["prev_mean_threat"].isna().all()
+    rest = df.dropna(subset=["prev_mean_threat"])
+    assert ((rest["mean_threat"] - rest["prev_mean_threat"]) - rest["delta"]).abs().max() < 1e-12
+
+
+def test_prev_window_single_window_has_no_previous(smoke_dw_copy):
+    con = connect(smoke_dw_copy)
+    try:
+        con.execute("UPDATE fact_track_update SET time_s = time_s % 100")  # усі оновлення в першому вікні
+    finally:
+        con.close()
+    df = _run(smoke_dw_copy, "08_prev_window_compare.sql")
+    assert len(df) > 0 and set(df.window_idx) == {0}
+    assert df["prev_mean_threat"].isna().all() and df["delta"].isna().all()
 
 
 def test_register_model_replaces_predictions(smoke_dw_copy):

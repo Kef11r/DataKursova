@@ -36,6 +36,13 @@ def cmd_build_dw(args: argparse.Namespace, cfg: Config) -> None:
         print(f"  {table}: {n}")
 
 
+def cmd_olap(args: argparse.Namespace, cfg: Config) -> None:
+    from airthreat.warehouse.olap import write_olap_report
+
+    p = _paths(args)
+    print(f"OLAP-звіт: {write_olap_report(p['db'], p['reports'] / 'olap.md')}")
+
+
 def cmd_train(args: argparse.Namespace, cfg: Config) -> None:
     from airthreat.models.training import train_and_predict
 
@@ -87,7 +94,7 @@ def cmd_run_all(args: argparse.Namespace, cfg: Config) -> None:
 
 COMMANDS = {
     "generate": cmd_generate, "build-dw": cmd_build_dw, "train": cmd_train, "evaluate": cmd_evaluate,
-    "rules": cmd_rules, "plot-scenario": cmd_plot_scenario, "run-all": cmd_run_all,
+    "rules": cmd_rules, "olap": cmd_olap, "plot-scenario": cmd_plot_scenario, "run-all": cmd_run_all,
 }
 
 
@@ -112,6 +119,7 @@ def build_parser() -> argparse.ArgumentParser:
     train.add_argument("--models", default=None, help="коди моделей через кому (за замовчуванням усі)")
     sub.add_parser("evaluate", parents=[common], help="метрики, таблиці й графіки звіту")
     sub.add_parser("rules", parents=[common], help="правила ієрархічної ANFIS українською")
+    sub.add_parser("olap", parents=[common], help="OLAP-запити сховища: таблиці markdown у звіті")
     sub.add_parser("plot-scenario", parents=[common, scenario], help="мапа траєкторій одного сценарію")
     run_all = sub.add_parser("run-all", parents=[common, fast, scenario], help="усі кроки від генерації до звіту")
     run_all.set_defaults(models=None)
@@ -141,7 +149,7 @@ def _missing_step(args: argparse.Namespace) -> str | None:
         if missing:
             return (f"немає сирих даних набору {ds} (бракує: {', '.join(missing)}): "
                     f"спершу виконайте generate --dataset {ds}")
-    if args.command in ("train", "evaluate", "rules", "plot-scenario") and not p["db"].is_file():
+    if args.command in ("train", "evaluate", "rules", "olap", "plot-scenario") and not p["db"].is_file():
         return f"немає сховища набору {ds}: спершу виконайте build-dw --dataset {ds}"
     if args.command == "rules" and not artifact_path(p["artifacts"], "hier_anfis").exists():
         return f"немає навченої hier_anfis набору {ds}: спершу виконайте train --dataset {ds} --models hier_anfis"

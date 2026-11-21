@@ -33,6 +33,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
     .venv/Scripts/python.exe -m airthreat train [--fast] [--models hier_anfis,heuristic]
     .venv/Scripts/python.exe -m airthreat evaluate        # reports/<dataset>/metrics.*, figures/
     .venv/Scripts/python.exe -m airthreat rules           # reports/<dataset>/rules_hier_anfis.md
+    .venv/Scripts/python.exe -m airthreat olap            # reports/<dataset>/olap.md
     .venv/Scripts/python.exe -m airthreat plot-scenario [--scenario-id N]
     .venv/Scripts/python.exe -m airthreat run-all --fast  # усе разом, швидка перевірка
 

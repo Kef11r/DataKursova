@@ -69,3 +69,21 @@ def test_evaluate_without_artifacts_names_generic_train(smoke_dw_copy, tmp_path,
     assert main(args) == 1
     err = capsys.readouterr().err
     assert "спершу виконайте train --dataset smoke" in err and "--models" not in err
+
+
+def test_olap_writes_report_with_all_queries(smoke_dw, tmp_path, capsys):
+    args = ["olap", "--config-dir", str(CONFIG_DIR), "--dataset", "smoke", "--dw-dir", str(smoke_dw.parent),
+            "--reports-dir", str(tmp_path / "rep")]
+    assert main(args) == 0
+    report = tmp_path / "rep" / "smoke" / "olap.md"
+    assert str(report) in capsys.readouterr().out
+    text = report.read_text(encoding="utf-8")
+    assert text.count("\n## ") == 8
+    assert "Наростальний підсумок" in text and "Порівняння з попереднім періодом" in text
+    assert "| scenario_id |" in text
+
+
+def test_olap_without_warehouse_names_build_dw(tmp_path, capsys):
+    (tmp_path / "dw").mkdir()
+    assert main(_args(tmp_path, "olap")) == 1
+    assert "спершу виконайте build-dw --dataset smoke" in capsys.readouterr().err

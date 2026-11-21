@@ -96,6 +96,27 @@ def cmd_plot_scenario(args: argparse.Namespace, cfg: Config) -> None:
     print(f"мапа: {scenario_map_from_dw(p['db'], args.scenario_id, p['reports'] / 'figures')}")
 
 
+def _streamlit_missing_hint() -> str | None:
+    """Підказка, якщо Streamlit (extra dashboard) не встановлено, інакше None."""
+    try:
+        import streamlit  # noqa: F401
+    except ImportError:
+        return 'streamlit не встановлено: pip install -e ".[dashboard]"'
+    return None
+
+
+def cmd_dashboard(args: argparse.Namespace, cfg: Config) -> None:
+    import os
+    import subprocess
+
+    p = _paths(args)
+    if not p["db"].is_file():
+        raise FileNotFoundError(p["db"])  # main() друкує підказку про build-dw
+    app_path = Path(__file__).parent / "dashboard" / "app.py"
+    subprocess.run([sys.executable, "-m", "streamlit", "run", str(app_path)],
+                   env={**os.environ, "AIRTHREAT_DB": str(p["db"])}, check=False)
+
+
 def cmd_run_all(args: argparse.Namespace, cfg: Config) -> None:
     for step in (cmd_generate, cmd_build_dw, cmd_train, cmd_evaluate, cmd_rules, cmd_plot_scenario):
         step(args, cfg)
@@ -104,7 +125,7 @@ def cmd_run_all(args: argparse.Namespace, cfg: Config) -> None:
 COMMANDS = {
     "generate": cmd_generate, "build-dw": cmd_build_dw, "train": cmd_train, "evaluate": cmd_evaluate,
     "rules": cmd_rules, "olap": cmd_olap, "dw-check": cmd_dw_check,
-    "plot-scenario": cmd_plot_scenario, "run-all": cmd_run_all,
+    "plot-scenario": cmd_plot_scenario, "dashboard": cmd_dashboard, "run-all": cmd_run_all,
 }
 
 
@@ -140,6 +161,7 @@ def build_parser() -> argparse.ArgumentParser:
     dw_check = sub.add_parser("dw-check", parents=[common],
                               help="перевірка сховища: повнота, цілісність, еталон проти запитів, ефективність")
     dw_check.add_argument("--repeats", type=_positive_int, default=5, help="повторів виміру часу кожного запиту (≥ 1)")
+    sub.add_parser("dashboard", parents=[common], help="інтерактивна панель над сховищем (extra dashboard)")
     sub.add_parser("plot-scenario", parents=[common, scenario], help="мапа траєкторій одного сценарію")
     run_all = sub.add_parser("run-all", parents=[common, fast, scenario], help="усі кроки від генерації до звіту")
     run_all.set_defaults(models=None)
@@ -169,7 +191,8 @@ def _missing_step(args: argparse.Namespace) -> str | None:
         if missing:
             return (f"немає сирих даних набору {ds} (бракує: {', '.join(missing)}): "
                     f"спершу виконайте generate --dataset {ds}")
-    if args.command in ("train", "evaluate", "rules", "olap", "dw-check", "plot-scenario") and not p["db"].is_file():
+    needs_dw = ("train", "evaluate", "rules", "olap", "dw-check", "plot-scenario", "dashboard")
+    if args.command in needs_dw and not p["db"].is_file():
         return f"немає сховища набору {ds}: спершу виконайте build-dw --dataset {ds}"
     if args.command == "rules" and not artifact_path(p["artifacts"], "hier_anfis").exists():
         return f"немає навченої hier_anfis набору {ds}: спершу виконайте train --dataset {ds} --models hier_anfis"
@@ -192,6 +215,11 @@ def main(argv: list[str] | None = None) -> int:
     if error:
         print(error, file=sys.stderr)
         return 1
+    if args.command == "dashboard":
+        hint = _streamlit_missing_hint()
+        if hint:
+            print(hint, file=sys.stderr)
+            return 1
     try:
         COMMANDS[args.command](args, cfg)
     except (FileNotFoundError, duckdb.IOException):

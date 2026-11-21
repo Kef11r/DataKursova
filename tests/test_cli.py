@@ -89,6 +89,13 @@ def test_olap_without_warehouse_names_build_dw(tmp_path, capsys):
     assert "спершу виконайте build-dw --dataset smoke" in capsys.readouterr().err
 
 
+def test_dashboard_without_warehouse_names_build_dw(tmp_path, capsys):
+    pytest.importorskip("streamlit")  # без Streamlit раніше спрацьовує підказка про extra dashboard
+    (tmp_path / "dw").mkdir()
+    assert main(_args(tmp_path, "dashboard")) == 1
+    assert "спершу виконайте build-dw --dataset smoke" in capsys.readouterr().err
+
+
 def test_dw_check_writes_report_and_exits_zero(smoke_raw, smoke_dw, tmp_path, capsys):
     args = ["dw-check", "--config-dir", str(CONFIG_DIR), "--dataset", "smoke", "--raw-dir", str(smoke_raw.parent),
             "--dw-dir", str(smoke_dw.parent), "--reports-dir", str(tmp_path / "rep"), "--repeats", "1"]

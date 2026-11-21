@@ -1,15 +1,22 @@
-"""Перевірка сховища: верифікація (повнота, цілісність) і валідація (еталон з Parquet проти контрольних
-OLAP-запитів). Еталон рахує pandas прямо з сирого шару, незалежно від DuckDB."""
+"""Перевірка сховища: верифікація (повнота, цілісність), валідація (еталон з Parquet проти контрольних
+OLAP-запитів) і ефективність (час завантаження, обсяг, час запитів, ефект індексу). Еталон рахує pandas прямо
+з сирого шару, незалежно від DuckDB. Звіт: dw_check.md і dw_check.json."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+import shutil
+import statistics
+import tempfile
+import time
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from airthreat.warehouse.etl import run_query_file
+from airthreat.warehouse.etl import QUERY_DIR, build_warehouse, connect, missing_raw_patterns, run_query_file
+from airthreat.warehouse.olap import to_markdown_table
 
 TOLERANCE = 1e-9
 LEVELS = {0: "low", 1: "medium", 2: "high", 3: "critical"}
@@ -64,12 +71,12 @@ def check_completeness(con, raw_dir: Path) -> list[Check]:
     for table, raw_name in RAW_PAIRS:
         in_dw, in_raw = _scalar(con, f"SELECT count(*) FROM {table}"), len(_raw(raw_dir, raw_name))
         checks.append(Check("completeness", f"{table}: рядків у сховищі проти Parquet ({raw_name})",
-                            "кількість рядків збігається, порівнянно непорожній набір",
+                            "кількість рядків збігається, порівнюваний набір непорожній",
                             f"{in_dw} із {in_raw}", in_dw == in_raw and in_raw > 0))
     mart = _scalar(con, "SELECT count(*) FROM mart_training_set")
     fact = _scalar(con, "SELECT count(*) FROM fact_track_update")
     checks.append(Check("completeness", "mart_training_set проти fact_track_update",
-                        "вітрина містить усі оновлення факту, порівнянно непорожній набір",
+                        "вітрина містить усі оновлення факту, порівнюваний набір непорожній",
                         f"{mart} із {fact}", mart == fact and fact > 0))
     checks.append(_prediction_info(con))
     return checks
@@ -197,6 +204,9 @@ def _delta_check(delta: pd.DataFrame) -> Check:
         f"розбіжність не більша за {TOLERANCE:g}"
     if delta.empty:
         return Check("validation", name, required, "порівняно 0 вікон", False)
+    nan_count = int(delta["delta"].isna().sum())
+    if nan_count:
+        return Check("validation", name, required, f"delta містить NaN ({nan_count} із {len(delta)} вікон)", False)
     gap = float((delta["delta"] - (delta["mean_threat"] - delta["prev_mean_threat"])).abs().max())
     return Check("validation", name, required, f"найбільша розбіжність {gap:.3g} ({len(delta)} вікон)",
                  bool(gap <= TOLERANCE))
@@ -244,3 +254,140 @@ def check_validation(con, raw_dir: Path) -> list[Check]:
                  _ref_visibility(truth, targets), vis[["class_code", "n_points", "visible_share"]],
                  ["class_code"], ["n_points"], ["visible_share"]),
     ] + _window_invariants(con, upd)
+
+
+# --- ефективність ------------------------------------------------------------------------------------------------
+
+INDEX_KEYS = 20
+INDEX_NAME = "idx_fact_track_target"
+INDEX_QUERY = "SELECT count(*), avg(threat_true) FROM fact_track_update WHERE target_key = ?"
+
+
+def _median_query_seconds(db_path: Path, repeats: int) -> dict[str, float]:
+    """Медіана часу кожного OLAP-запиту: один прогрівний прогін, далі `repeats` вимірів (з'єднання read-only)."""
+    result = {}
+    con = connect(db_path, read_only=True)
+    try:
+        for sql_file in sorted(QUERY_DIR.glob("*.sql")):
+            run_query_file(con, sql_file.name)
+            times = []
+            for _ in range(max(1, repeats)):
+                start = time.perf_counter()
+                run_query_file(con, sql_file.name)
+                times.append(time.perf_counter() - start)
+            result[sql_file.name] = statistics.median(times)
+    finally:
+        con.close()
+    return result
+
+
+def _median_point_seconds(con, keys: list[int]) -> float:
+    """Медіана часу вибіркового запиту за одним target_key по заданих ключах."""
+    times = []
+    for key in keys:
+        start = time.perf_counter()
+        con.execute(INDEX_QUERY, [key]).fetchall()
+        times.append(time.perf_counter() - start)
+    return statistics.median(times)
+
+
+def _index_effect(db_path: Path) -> dict:
+    """Вибірковий запит без індексу й з індексом: лише на тимчасовій копії БД, оригінал не змінюється."""
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "index_copy.duckdb"
+        shutil.copy(db_path, copy)
+        wal = db_path.with_name(db_path.name + ".wal")
+        if wal.exists():
+            shutil.copy(wal, copy.with_name(copy.name + ".wal"))
+        con = connect(copy)
+        try:
+            rows = int(con.execute("SELECT count(*) FROM fact_track_update").fetchone()[0])
+            keys = [r[0] for r in con.execute(
+                f"SELECT DISTINCT target_key FROM fact_track_update ORDER BY target_key LIMIT {INDEX_KEYS}"
+            ).fetchall()]
+            without = _median_point_seconds(con, keys)
+            con.execute(f"CREATE INDEX {INDEX_NAME} ON fact_track_update (target_key)")
+            with_index = _median_point_seconds(con, keys)
+        finally:
+            con.close()
+    return {"without_s": without, "with_s": with_index, "rows": rows}
+
+
+def _load_seconds(raw_dir: Path) -> float:
+    """Час повного циклу завантаження (build_warehouse) у тимчасовий файл, один прогін."""
+    with tempfile.TemporaryDirectory() as tmp:
+        start = time.perf_counter()
+        build_warehouse(raw_dir, Path(tmp) / "load_probe.duckdb")
+        return time.perf_counter() - start
+
+
+def measure_performance(db_path: Path | str, raw_dir: Path | str, repeats: int = 5) -> dict:
+    """Вимірювання ефективності: час завантаження, обсяг БД і Parquet, медіана часу запитів, ефект індексу."""
+    db_path, raw_dir = Path(db_path), Path(raw_dir)
+    return {
+        "load_seconds": _load_seconds(raw_dir),
+        "db_bytes": db_path.stat().st_size,
+        "raw_bytes": sum(f.stat().st_size for f in raw_dir.rglob("*") if f.is_file()),
+        "query_seconds": _median_query_seconds(db_path, repeats),
+        "index": _index_effect(db_path),
+    }
+
+
+def performance_checks(perf: dict, repeats: int) -> list[Check]:
+    """Кожен показник ефективності: інформаційна перевірка без порогів (ok завжди True)."""
+    def info(name: str, value: str) -> Check:
+        return Check("performance", name, "інформаційно", value, True)
+
+    ratio = perf["db_bytes"] / perf["raw_bytes"]
+    idx = perf["index"]
+    checks = [
+        info("час повного завантаження сховища (build_warehouse)", f"{perf['load_seconds']:.2f} с"),
+        info("обсяг сховища DuckDB проти Parquet",
+             f"{perf['db_bytes'] / 1e6:.2f} МБ проти {perf['raw_bytes'] / 1e6:.2f} МБ (відношення {ratio:.2f})"),
+    ]
+    checks += [info(f"час запиту {name} (медіана {repeats} прогонів)", f"{sec * 1000:.1f} мс")
+               for name, sec in perf["query_seconds"].items()]
+    checks.append(info(
+        f"індекс по fact_track_update.target_key ({idx['rows']} рядків): вибірковий запит",
+        f"без індексу {idx['without_s'] * 1000:.3f} мс, з індексом {idx['with_s'] * 1000:.3f} мс "
+        f"(відношення без/з: {idx['without_s'] / idx['with_s']:.2f})"))
+    return checks
+
+
+# --- звіт --------------------------------------------------------------------------------------------------------
+
+SECTIONS = (
+    ("completeness", "Повнота"),
+    ("integrity", "Цілісність"),
+    ("validation", "Валідація: еталон і контрольні завдання"),
+    ("performance", "Ефективність"),
+)
+
+
+def _markdown(checks: list[Check]) -> str:
+    parts = ["# Перевірка сховища даних\n"]
+    for group, title in SECTIONS:
+        rows = [(c.name, c.required, c.value, "так" if c.ok else "ні") for c in checks if c.group == group]
+        table = pd.DataFrame(rows, columns=["Показник", "Вимога", "Отримане значення", "Висновок"])
+        parts.append(f"## {title}\n\n{to_markdown_table(table)}\n")
+    return "\n".join(parts)
+
+
+def run_dw_check(db_path: Path | str, raw_dir: Path | str, out_dir: Path | str, repeats: int = 5) -> list[Check]:
+    """Повна перевірка сховища; пише out_dir/dw_check.json і dw_check.md. Без сирого шару кидає FileNotFoundError."""
+    db_path, raw_dir, out_dir = Path(db_path), Path(raw_dir), Path(out_dir)
+    missing = missing_raw_patterns(raw_dir)
+    if missing:
+        raise FileNotFoundError(f"у сирих даних {raw_dir} бракує: {', '.join(missing)}")
+    con = connect(db_path, read_only=True)
+    try:
+        checks = check_completeness(con, raw_dir) + check_integrity(con) + check_validation(con, raw_dir)
+    finally:
+        con.close()
+    perf = measure_performance(db_path, raw_dir, repeats)
+    checks += performance_checks(perf, repeats)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    payload = {"checks": [asdict(c) for c in checks], "perf": perf}
+    (out_dir / "dw_check.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out_dir / "dw_check.md").write_text(_markdown(checks), encoding="utf-8")
+    return checks

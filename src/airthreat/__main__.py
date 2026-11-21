@@ -43,6 +43,15 @@ def cmd_olap(args: argparse.Namespace, cfg: Config) -> None:
     print(f"OLAP-звіт: {write_olap_report(p['db'], p['reports'] / 'olap.md')}")
 
 
+def cmd_dw_check(args: argparse.Namespace, cfg: Config) -> None:
+    from airthreat.warehouse.check import run_dw_check
+
+    p = _paths(args)
+    checks = run_dw_check(p["db"], p["raw"], p["reports"], repeats=args.repeats)
+    print(f"перевірка сховища: {p['reports'] / 'dw_check.md'}")
+    print(f"  неуспішних перевірок: {sum(not c.ok for c in checks)} із {len(checks)}")
+
+
 def cmd_train(args: argparse.Namespace, cfg: Config) -> None:
     from airthreat.models.training import train_and_predict
 
@@ -94,7 +103,8 @@ def cmd_run_all(args: argparse.Namespace, cfg: Config) -> None:
 
 COMMANDS = {
     "generate": cmd_generate, "build-dw": cmd_build_dw, "train": cmd_train, "evaluate": cmd_evaluate,
-    "rules": cmd_rules, "olap": cmd_olap, "plot-scenario": cmd_plot_scenario, "run-all": cmd_run_all,
+    "rules": cmd_rules, "olap": cmd_olap, "dw-check": cmd_dw_check,
+    "plot-scenario": cmd_plot_scenario, "run-all": cmd_run_all,
 }
 
 
@@ -120,6 +130,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("evaluate", parents=[common], help="метрики, таблиці й графіки звіту")
     sub.add_parser("rules", parents=[common], help="правила ієрархічної ANFIS українською")
     sub.add_parser("olap", parents=[common], help="OLAP-запити сховища: таблиці markdown у звіті")
+    dw_check = sub.add_parser("dw-check", parents=[common],
+                              help="перевірка сховища: повнота, цілісність, еталон проти запитів, ефективність")
+    dw_check.add_argument("--repeats", type=int, default=5, help="повторів виміру часу кожного запиту (≥ 1)")
     sub.add_parser("plot-scenario", parents=[common, scenario], help="мапа траєкторій одного сценарію")
     run_all = sub.add_parser("run-all", parents=[common, fast, scenario], help="усі кроки від генерації до звіту")
     run_all.set_defaults(models=None)
@@ -149,7 +162,12 @@ def _missing_step(args: argparse.Namespace) -> str | None:
         if missing:
             return (f"немає сирих даних набору {ds} (бракує: {', '.join(missing)}): "
                     f"спершу виконайте generate --dataset {ds}")
-    if args.command in ("train", "evaluate", "rules", "olap", "plot-scenario") and not p["db"].is_file():
+    if args.command == "dw-check":
+        missing = missing_raw_patterns(p["raw"])
+        if missing:
+            return (f"немає сирих даних набору {ds} (бракує: {', '.join(missing)}): "
+                    f"спершу виконайте generate --dataset {ds}")
+    if args.command in ("train", "evaluate", "rules", "olap", "dw-check", "plot-scenario") and not p["db"].is_file():
         return f"немає сховища набору {ds}: спершу виконайте build-dw --dataset {ds}"
     if args.command == "rules" and not artifact_path(p["artifacts"], "hier_anfis").exists():
         return f"немає навченої hier_anfis набору {ds}: спершу виконайте train --dataset {ds} --models hier_anfis"

@@ -87,3 +87,31 @@ def test_olap_without_warehouse_names_build_dw(tmp_path, capsys):
     (tmp_path / "dw").mkdir()
     assert main(_args(tmp_path, "olap")) == 1
     assert "спершу виконайте build-dw --dataset smoke" in capsys.readouterr().err
+
+
+def test_dw_check_writes_report_and_exits_zero(smoke_raw, smoke_dw, tmp_path, capsys):
+    args = ["dw-check", "--config-dir", str(CONFIG_DIR), "--dataset", "smoke", "--raw-dir", str(smoke_raw.parent),
+            "--dw-dir", str(smoke_dw.parent), "--reports-dir", str(tmp_path / "rep"), "--repeats", "1"]
+    assert main(args) == 0
+    out_dir = tmp_path / "rep" / "smoke"
+    assert (out_dir / "dw_check.md").is_file() and (out_dir / "dw_check.json").is_file()
+    out = capsys.readouterr().out
+    assert str(out_dir / "dw_check.md") in out and "неуспішних перевірок: 0" in out
+
+
+def test_dw_check_without_warehouse_names_build_dw(smoke_raw, tmp_path, capsys):
+    (tmp_path / "dw").mkdir()
+    args = _args(tmp_path, "dw-check", "--repeats", "1")
+    args[args.index("--raw-dir") + 1] = str(smoke_raw.parent)  # сирі дані є, сховища немає
+    assert main(args) == 1
+    assert "спершу виконайте build-dw --dataset smoke" in capsys.readouterr().err
+    assert not (tmp_path / "dw" / "smoke.duckdb").exists()
+    assert not (tmp_path / "rep").exists()
+
+
+def test_dw_check_without_raw_data_names_generate(smoke_dw, tmp_path, capsys):
+    args = ["dw-check", "--config-dir", str(CONFIG_DIR), "--raw-dir", str(tmp_path / "raw"),
+            "--dw-dir", str(smoke_dw.parent), "--reports-dir", str(tmp_path / "rep")]
+    assert main(args) == 1
+    assert "спершу виконайте generate --dataset smoke" in capsys.readouterr().err
+    assert not (tmp_path / "rep").exists()

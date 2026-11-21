@@ -6,7 +6,8 @@ import pytest
 
 from airthreat.warehouse import check as check_module
 from airthreat.warehouse.check import (
-    _delta_check, _diff, check_completeness, check_integrity, check_validation, measure_performance, run_dw_check,
+    Check, _delta_check, _diff, _index_effect, _markdown, _median_point_seconds, check_completeness, check_integrity,
+    check_validation, measure_performance, performance_checks, run_dw_check,
 )
 from airthreat.warehouse.etl import QUERY_DIR, connect
 
@@ -110,19 +111,27 @@ def test_delta_check_fails_on_partial_nan():
 
 
 def test_empty_raw_table_fails_completeness(smoke_raw, smoke_dw, monkeypatch):
-    real_raw = check_module._raw
+    """Порожній сирий набір провалює повноту, навіть коли сховище теж порожнє (0 == 0 не підтвердження)."""
+    real_raw, real_scalar = check_module._raw, check_module._scalar
 
     def raw_without_targets(raw_dir, name, columns=None):
         df = real_raw(raw_dir, name, columns)
         return df.iloc[0:0] if name == "targets" else df
 
+    def scalar_empty_targets(con, sql):
+        return 0 if sql == "SELECT count(*) FROM dim_target" else real_scalar(con, sql)
+
     monkeypatch.setattr(check_module, "_raw", raw_without_targets)
     con = _con(smoke_dw)
     try:
-        checks = check_completeness(con, smoke_raw)
+        one_sided = check_completeness(con, smoke_raw)  # у сховищі цілі є, у сирому шарі немає
+        monkeypatch.setattr(check_module, "_scalar", scalar_empty_targets)
+        both_empty = check_completeness(con, smoke_raw)  # порожньо з обох боків
     finally:
         con.close()
-    assert any(not c.ok and "dim_target" in c.name for c in checks)
+    for checks in (one_sided, both_empty):
+        assert any(not c.ok and "dim_target" in c.name for c in checks)
+    assert [c.value for c in both_empty if "dim_target" in c.name] == ["0 із 0"]
 
 
 def test_performance_returns_positive_numbers(smoke_raw, smoke_dw):
@@ -169,3 +178,59 @@ def test_run_dw_check_writes_report_and_works_without_predictions(smoke_raw, smo
 def test_missing_raw_reports_what_is_missing(tmp_path, smoke_dw):
     with pytest.raises(FileNotFoundError, match="targets"):
         run_dw_check(smoke_dw, tmp_path, tmp_path / "out", repeats=1)
+    assert not (tmp_path / "out").exists()  # звіт не створюється, каталог теж
+
+
+def test_markdown_marks_failed_check_with_no():
+    ok = Check("integrity", "перша", "сиріт немає", "0", True)
+    bad = Check("integrity", "друга", "сиріт немає", "3", False)
+    report = _markdown([ok, bad])
+    assert "| друга | сиріт немає | 3 | ні |" in report
+    assert "| перша | сиріт немає | 0 | так |" in report
+
+
+class _CountingCon:
+    def __init__(self):
+        self.calls = []
+
+    def execute(self, sql, params=None):
+        self.calls.append(params[0])
+        return self
+
+    def fetchall(self):
+        return []
+
+
+def test_point_query_timing_has_one_warmup_run_before_the_loop():
+    con = _CountingCon()
+    assert _median_point_seconds(con, [10, 11, 12]) > 0
+    assert con.calls == [10, 10, 11, 12]  # прогрів на першому ключі, далі по одному виміру на ключ
+    assert _median_point_seconds(_CountingCon(), []) is None
+
+
+def test_performance_reports_number_of_index_keys(smoke_raw, smoke_dw):
+    idx = measure_performance(smoke_dw, smoke_raw, repeats=1)["index"]
+    assert 0 < idx["keys"] <= 20
+
+
+def test_index_experiment_survives_empty_fact_table(smoke_dw_copy):
+    con = _con(smoke_dw_copy, ro=False)
+    try:
+        con.execute("DELETE FROM fact_prediction")
+        con.execute("DELETE FROM fact_track_update")
+    finally:
+        con.close()
+    idx = _index_effect(smoke_dw_copy)
+    assert idx == {"without_s": None, "with_s": None, "rows": 0, "keys": 0}
+    perf = {"load_seconds": 1.0, "db_bytes": 10, "raw_bytes": 5, "query_seconds": {}, "index": idx}
+    row = performance_checks(perf, 1)[-1]
+    assert row.ok and "немає даних" in row.value
+
+
+@pytest.mark.parametrize("repeats", [0, -1])
+def test_repeats_below_one_is_rejected(smoke_raw, smoke_dw, tmp_path, repeats):
+    with pytest.raises(ValueError, match="repeats має бути ≥ 1"):
+        measure_performance(smoke_dw, smoke_raw, repeats=repeats)
+    with pytest.raises(ValueError, match="repeats має бути ≥ 1"):
+        run_dw_check(smoke_dw, smoke_raw, tmp_path / "out", repeats=repeats)
+    assert not (tmp_path / "out").exists()

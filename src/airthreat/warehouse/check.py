@@ -263,6 +263,11 @@ INDEX_NAME = "idx_fact_track_target"
 INDEX_QUERY = "SELECT count(*), avg(threat_true) FROM fact_track_update WHERE target_key = ?"
 
 
+def _require_repeats(repeats: int) -> None:
+    if repeats < 1:
+        raise ValueError("repeats має бути ≥ 1")
+
+
 def _median_query_seconds(db_path: Path, repeats: int) -> dict[str, float]:
     """Медіана часу кожного OLAP-запиту: один прогрівний прогін, далі `repeats` вимірів (з'єднання read-only)."""
     result = {}
@@ -271,7 +276,7 @@ def _median_query_seconds(db_path: Path, repeats: int) -> dict[str, float]:
         for sql_file in sorted(QUERY_DIR.glob("*.sql")):
             run_query_file(con, sql_file.name)
             times = []
-            for _ in range(max(1, repeats)):
+            for _ in range(repeats):
                 start = time.perf_counter()
                 run_query_file(con, sql_file.name)
                 times.append(time.perf_counter() - start)
@@ -281,8 +286,12 @@ def _median_query_seconds(db_path: Path, repeats: int) -> dict[str, float]:
     return result
 
 
-def _median_point_seconds(con, keys: list[int]) -> float:
-    """Медіана часу вибіркового запиту за одним target_key по заданих ключах."""
+def _median_point_seconds(con, keys: list[int]) -> float | None:
+    """Медіана часу вибіркового запиту за одним target_key по заданих ключах (None, якщо ключів немає).
+    Один прогрівний запит перед виміром, щоб холодний старт не спотворював порівняння без індексу й з ним."""
+    if not keys:
+        return None
+    con.execute(INDEX_QUERY, [keys[0]]).fetchall()
     times = []
     for key in keys:
         start = time.perf_counter()
@@ -306,11 +315,12 @@ def _index_effect(db_path: Path) -> dict:
                 f"SELECT DISTINCT target_key FROM fact_track_update ORDER BY target_key LIMIT {INDEX_KEYS}"
             ).fetchall()]
             without = _median_point_seconds(con, keys)
-            con.execute(f"CREATE INDEX {INDEX_NAME} ON fact_track_update (target_key)")
+            if keys:
+                con.execute(f"CREATE INDEX {INDEX_NAME} ON fact_track_update (target_key)")
             with_index = _median_point_seconds(con, keys)
         finally:
             con.close()
-    return {"without_s": without, "with_s": with_index, "rows": rows}
+    return {"without_s": without, "with_s": with_index, "rows": rows, "keys": len(keys)}
 
 
 def _load_seconds(raw_dir: Path) -> float:
@@ -323,6 +333,7 @@ def _load_seconds(raw_dir: Path) -> float:
 
 def measure_performance(db_path: Path | str, raw_dir: Path | str, repeats: int = 5) -> dict:
     """Вимірювання ефективності: час завантаження, обсяг БД і Parquet, медіана часу запитів, ефект індексу."""
+    _require_repeats(repeats)
     db_path, raw_dir = Path(db_path), Path(raw_dir)
     return {
         "load_seconds": _load_seconds(raw_dir),
@@ -347,10 +358,13 @@ def performance_checks(perf: dict, repeats: int) -> list[Check]:
     ]
     checks += [info(f"час запиту {name} (медіана {repeats} прогонів)", f"{sec * 1000:.1f} мс")
                for name, sec in perf["query_seconds"].items()]
-    checks.append(info(
-        f"індекс по fact_track_update.target_key ({idx['rows']} рядків): вибірковий запит",
-        f"без індексу {idx['without_s'] * 1000:.3f} мс, з індексом {idx['with_s'] * 1000:.3f} мс "
-        f"(відношення без/з: {idx['without_s'] / idx['with_s']:.2f})"))
+    name = f"індекс по fact_track_update.target_key ({idx['rows']} рядків, {idx['keys']} ключів): вибірковий запит"
+    if idx["without_s"] is None or idx["with_s"] is None:
+        checks.append(info(name, "немає даних: fact_track_update порожня"))
+    else:
+        checks.append(info(
+            name, f"без індексу {idx['without_s'] * 1000:.3f} мс, з індексом {idx['with_s'] * 1000:.3f} мс "
+                  f"(відношення без/з: {idx['without_s'] / idx['with_s']:.2f})"))
     return checks
 
 
@@ -375,6 +389,7 @@ def _markdown(checks: list[Check]) -> str:
 
 def run_dw_check(db_path: Path | str, raw_dir: Path | str, out_dir: Path | str, repeats: int = 5) -> list[Check]:
     """Повна перевірка сховища; пише out_dir/dw_check.json і dw_check.md. Без сирого шару кидає FileNotFoundError."""
+    _require_repeats(repeats)
     db_path, raw_dir, out_dir = Path(db_path), Path(raw_dir), Path(out_dir)
     missing = missing_raw_patterns(raw_dir)
     if missing:

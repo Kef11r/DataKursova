@@ -209,3 +209,11 @@
 - key: superset_docs
   text: 'Apache Superset Documentation. URL: https://superset.apache.org/docs/intro'
   section: методичні вказівки, список рекомендованої літератури
+- key: omg_bpmn2014
+  text: 'Business Process Model and Notation (BPMN). Version 2.0.2. OMG Document Number formal/13-12-09. Object Management Group, 2014. URL: https://www.omg.org/spec/BPMN/2.0.2/PDF (дата звернення: 21.11.2026).'
+  section: 'предметна область: нотація BPMN'
+  note: дані звірено 21.11.2026 зі сторінки https://www.omg.org/spec/BPMN/2.0.2/About-BPMN (January 2014)
+- key: omg_uml2017
+  text: 'Unified Modeling Language (UML). Version 2.5.1. OMG Document Number formal/17-12-05. Object Management Group, 2017. URL: https://www.omg.org/spec/UML/2.5.1/PDF (дата звернення: 21.11.2026).'
+  section: 'предметна область: діаграма варіантів використання'
+  note: дані звірено 21.11.2026 зі сторінки https://www.omg.org/spec/UML/2.5.1/About-UML (December 2017)

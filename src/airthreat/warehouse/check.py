@@ -45,10 +45,10 @@ class Check:
     ok: bool
 
 
-def _raw(raw_dir: Path, name: str) -> pd.DataFrame:
-    """Читає сирий шар: файл `<name>.parquet` або тека `<name>/`."""
+def _raw(raw_dir: Path, name: str, columns: list[str] | None = None) -> pd.DataFrame:
+    """Читає сирий шар: файл `<name>.parquet` або тека `<name>/` (за потреби лише вказані стовпці)."""
     p = raw_dir / f"{name}.parquet"
-    return pd.read_parquet(p if p.exists() else raw_dir / name)
+    return pd.read_parquet(p if p.exists() else raw_dir / name, columns=columns)
 
 
 def _scalar(con, sql: str) -> int:
@@ -64,11 +64,13 @@ def check_completeness(con, raw_dir: Path) -> list[Check]:
     for table, raw_name in RAW_PAIRS:
         in_dw, in_raw = _scalar(con, f"SELECT count(*) FROM {table}"), len(_raw(raw_dir, raw_name))
         checks.append(Check("completeness", f"{table}: рядків у сховищі проти Parquet ({raw_name})",
-                            "кількість рядків збігається", f"{in_dw} із {in_raw}", in_dw == in_raw))
+                            "кількість рядків збігається, порівнянно непорожній набір",
+                            f"{in_dw} із {in_raw}", in_dw == in_raw and in_raw > 0))
     mart = _scalar(con, "SELECT count(*) FROM mart_training_set")
     fact = _scalar(con, "SELECT count(*) FROM fact_track_update")
     checks.append(Check("completeness", "mart_training_set проти fact_track_update",
-                        "вітрина містить усі оновлення факту", f"{mart} із {fact}", mart == fact))
+                        "вітрина містить усі оновлення факту, порівнянно непорожній набір",
+                        f"{mart} із {fact}", mart == fact and fact > 0))
     checks.append(_prediction_info(con))
     return checks
 
@@ -121,7 +123,10 @@ def _domain_checks(con) -> list[Check]:
 # --- валідація ---------------------------------------------------------------------------------------------------
 
 def _diff(ref: pd.DataFrame, ctl: pd.DataFrame, keys: list[str], exact: list[str], approx: list[str]) -> str:
-    """Порожній рядок, якщо таблиці збігаються (ключі, лічильники точно, середні з допуском), інакше опис розбіжності."""
+    """Порожній рядок, якщо таблиці збігаються (ключі, лічильники точно, середні з допуском), інакше опис розбіжності.
+    Порожнє порівняння (0 рядків) не підтвердження, тому теж розбіжність; NaN у середніх не проходить."""
+    if ref.empty and ctl.empty:
+        return "порівняно 0 рядків: еталон порожній"
     ref, ctl = ref.sort_values(keys).reset_index(drop=True), ctl.sort_values(keys).reset_index(drop=True)
     if ref[keys].to_numpy().tolist() != ctl[keys].to_numpy().tolist():
         return f"ключі не збігаються: еталон {len(ref)} рядків, контроль {len(ctl)}"
@@ -131,7 +136,9 @@ def _diff(ref: pd.DataFrame, ctl: pd.DataFrame, keys: list[str], exact: list[str
             return f"{col}: {bad} розбіжностей (точне порівняння)"
     for col in approx:
         gap = np.abs(ref[col].to_numpy(float) - ctl[col].to_numpy(float))
-        if gap.max(initial=0.0) > TOLERANCE:
+        if np.isnan(gap).any():
+            return f"{col}: є нечислові значення (NaN)"
+        if gap.max() > TOLERANCE:
             return f"{col}: найбільша розбіжність {gap.max():.3g} > {TOLERANCE:g}"
     return ""
 
@@ -141,9 +148,18 @@ def _compare(name: str, required: str, ref, ctl, keys, exact, approx) -> Check:
     return Check("validation", name, required, problem or f"збіг ({len(ref)} рядків)", not problem)
 
 
-def _updates_with_class(raw_dir: Path) -> pd.DataFrame:
+def _reference_keys_problem(targets: pd.DataFrame, scenarios: pd.DataFrame) -> str:
+    """Опис порушення унікальності ключів сирого шару (інакше з'єднання завищило б лічильники еталона)."""
+    dup_targets = int(targets.duplicated(["scenario_id", "target_id"]).sum())
+    dup_scenarios = int(scenarios["scenario_id"].duplicated().sum())
+    if dup_targets or dup_scenarios:
+        return (f"у сирому шарі дублі ключів: цілей (scenario_id, target_id) {dup_targets}, "
+                f"сценаріїв scenario_id {dup_scenarios}; еталон недостовірний")
+    return ""
+
+
+def _updates_with_class(updates: pd.DataFrame, targets: pd.DataFrame, scenarios: pd.DataFrame) -> pd.DataFrame:
     """Оновлення треків з класом цілі й розбиттям сценарію (з'єднання за ключами сирого шару)."""
-    updates, targets, scenarios = (_raw(raw_dir, n) for n in ("track_updates", "targets", "scenarios"))
     merged = updates.merge(targets[["scenario_id", "target_id", "class_code"]], on=["scenario_id", "target_id"])
     return merged.merge(scenarios[["scenario_id", "split"]], on="scenario_id")
 
@@ -160,15 +176,30 @@ def _ref_levels(upd: pd.DataFrame) -> pd.DataFrame:
     return table.rename(columns=LEVELS).reset_index()
 
 
-def _ref_visibility(raw_dir: Path) -> pd.DataFrame:
+def _ref_visibility(truth: pd.DataFrame, targets: pd.DataFrame) -> pd.DataFrame:
     """Еталон Е3: кількість точок істини й частка видимих за класом."""
-    truth, targets = _raw(raw_dir, "truth"), _raw(raw_dir, "targets")
     merged = truth.merge(targets[["scenario_id", "target_id", "class_code"]], on=["scenario_id", "target_id"])
     return merged.groupby("class_code")["visible"].agg(n_points="size", visible_share="mean").reset_index()
 
 
-def _same_series(a: pd.Series, b: pd.Series) -> bool:
-    return a.sort_index().astype(int).equals(b.sort_index().astype(int))
+def _series_check(name: str, ref: pd.Series, ctl: pd.Series) -> Check:
+    """Порівняння значень за сценаріями; порожнє порівняння не проходить."""
+    required = "збіг для кожного сценарію розбиття test"
+    if ref.empty and ctl.empty:
+        return Check("validation", name, required, "порівняно 0 сценаріїв: еталон порожній", False)
+    ok = ref.sort_index().astype(int).equals(ctl.sort_index().astype(int))
+    return Check("validation", name, required, f"збіг ({len(ref)} сценаріїв)" if ok else "розбіжність", ok)
+
+
+def _delta_check(delta: pd.DataFrame) -> Check:
+    """Інваріант запиту 08: delta = mean_threat − prev_mean_threat там, де попереднє вікно існує."""
+    name, required = "інваріант К5 (запит 08): delta = mean_threat − prev_mean_threat", \
+        f"розбіжність не більша за {TOLERANCE:g}"
+    if delta.empty:
+        return Check("validation", name, required, "порівняно 0 вікон", False)
+    gap = float((delta["delta"] - (delta["mean_threat"] - delta["prev_mean_threat"])).abs().max())
+    return Check("validation", name, required, f"найбільша розбіжність {gap:.3g} ({len(delta)} вікон)",
+                 bool(gap <= TOLERANCE))
 
 
 def _window_invariants(con, upd: pd.DataFrame) -> list[Check]:
@@ -178,25 +209,26 @@ def _window_invariants(con, upd: pd.DataFrame) -> list[Check]:
     last = cum.sort_values("window_idx").groupby("scenario_id")["cum_critical"].last()
     ref_critical = (test["level_true"] == 3).groupby(test["scenario_id"]).sum()
     ref_total = test.groupby("scenario_id").size()
-    ok_critical = _same_series(last, ref_critical)
-    ok_total = _same_series(cum.groupby("scenario_id")["n_updates"].sum(), ref_total)
     delta = run_query_file(con, "08_prev_window_compare.sql").dropna(subset=["prev_mean_threat"])
-    gap = float((delta["delta"] - (delta["mean_threat"] - delta["prev_mean_threat"])).abs().max()) if len(delta) else 0.0
-    per_scenario = "збіг для кожного сценарію розбиття test"
     return [
-        Check("validation", "еталон Е4 / контроль К4 (запит 07): останнє cum_critical = критичних оновлень сценарію",
-              per_scenario, "збіг" if ok_critical else "розбіжність", ok_critical),
-        Check("validation", "еталон Е4 / контроль К4 (запит 07): сума n_updates по вікнах = оновлень сценарію",
-              per_scenario, "збіг" if ok_total else "розбіжність", ok_total),
-        Check("validation", "інваріант К5 (запит 08): delta = mean_threat − prev_mean_threat",
-              f"розбіжність не більша за {TOLERANCE:g}", f"{gap:.3g} ({len(delta)} вікон)", gap <= TOLERANCE),
+        _series_check("еталон Е4 / контроль К4 (запит 07): останнє cum_critical = критичних оновлень сценарію",
+                      ref_critical, last),
+        _series_check("еталон Е4 / контроль К4 (запит 07): сума n_updates по вікнах = оновлень сценарію",
+                      ref_total, cum.groupby("scenario_id")["n_updates"].sum()),
+        _delta_check(delta),
     ]
 
 
 def check_validation(con, raw_dir: Path) -> list[Check]:
     """Еталонне завдання (pandas із Parquet) проти контрольних (OLAP-запити сховища) та інваріанти запитів 07, 08."""
     raw_dir = Path(raw_dir)
-    upd = _updates_with_class(raw_dir)
+    targets, scenarios = _raw(raw_dir, "targets"), _raw(raw_dir, "scenarios")
+    problem = _reference_keys_problem(targets, scenarios)
+    if problem:
+        return [Check("validation", "еталон: унікальність ключів сирого шару", "дублів немає", problem, False)]
+    updates = _raw(raw_dir, "track_updates", ["scenario_id", "target_id", "threat_true", "level_true"])
+    truth = _raw(raw_dir, "truth", ["scenario_id", "target_id", "visible"])
+    upd = _updates_with_class(updates, targets, scenarios)
     vis = run_query_file(con, "01_rollup_visibility.sql").dropna(subset=["class_code"])
     return [
         _compare("еталон Е1 / контроль К1 (запит 03): оновлення й середня загроза за класом, test",
@@ -209,6 +241,6 @@ def check_validation(con, raw_dir: Path) -> list[Check]:
                  ["class_code"], list(LEVELS.values()), []),
         _compare("еталон Е3 / контроль К3 (запит 01): частка видимих точок істини за класом",
                  "ключі збігаються, лічильники точно, частки з допуском 1e-9",
-                 _ref_visibility(raw_dir), vis[["class_code", "n_points", "visible_share"]],
+                 _ref_visibility(truth, targets), vis[["class_code", "n_points", "visible_share"]],
                  ["class_code"], ["n_points"], ["visible_share"]),
     ] + _window_invariants(con, upd)

@@ -1,0 +1,291 @@
+{
+  "checks": [
+    {
+      "group": "completeness",
+      "name": "dim_scenario: рядків у сховищі проти Parquet (scenarios)",
+      "required": "кількість рядків збігається, порівнюваний набір непорожній",
+      "value": "90 із 90",
+      "ok": true
+    },
+    {
+      "group": "completeness",
+      "name": "dim_target: рядків у сховищі проти Parquet (targets)",
+      "required": "кількість рядків збігається, порівнюваний набір непорожній",
+      "value": "8534 із 8534",
+      "ok": true
+    },
+    {
+      "group": "completeness",
+      "name": "fact_track_update: рядків у сховищі проти Parquet (track_updates)",
+      "required": "кількість рядків збігається, порівнюваний набір непорожній",
+      "value": "660061 із 660061",
+      "ok": true
+    },
+    {
+      "group": "completeness",
+      "name": "fact_truth_point: рядків у сховищі проти Parquet (truth)",
+      "required": "кількість рядків збігається, порівнюваний набір непорожній",
+      "value": "1209819 із 1209819",
+      "ok": true
+    },
+    {
+      "group": "completeness",
+      "name": "mart_training_set проти fact_track_update",
+      "required": "вітрина містить усі оновлення факту, порівнюваний набір непорожній",
+      "value": "660061 із 660061",
+      "ok": true
+    },
+    {
+      "group": "completeness",
+      "name": "fact_prediction: моделі й прогнози",
+      "required": "інформаційно",
+      "value": "8 моделей, 1829840 рядків",
+      "ok": true
+    },
+    {
+      "group": "integrity",
+      "name": "dim_asset.asset_type_key → dim_asset_type: сироти",
+      "required": "сиріт немає",
+      "value": "0",
+      "ok": true
+    },
+    {
+      "group": "integrity",
+      "name": "dim_target.scenario_key → dim_scenario: сироти",
+      "required": "сиріт немає",
+      "value": "0",
+      "ok": true
+    },
+    {
+      "group": "integrity",
+      "name": "dim_target.class_key → dim_target_class: сироти",
+      "required": "сиріт немає",
+      "value": "0",
+      "ok": true
+    },
+    {
+      "group": "integrity",
+      "name": "dim_target.true_asset_key → dim_asset: сироти",
+      "required": "сиріт немає",
+      "value": "0",
+      "ok": true
+    },
+    {
+      "group": "integrity",
+      "name": "fact_track_update.scenario_key → dim_scenario: сироти",
+      "required": "сиріт немає",
+      "value": "0",
+      "ok": true
+    },
+    {
+      "group": "integrity",
+      "name": "fact_track_update.target_key → dim_target: сироти",
+      "required": "сиріт немає",
+      "value": "0",
+      "ok": true
+    },
+    {
+      "group": "integrity",
+      "name": "fact_track_update.cand_asset_key → dim_asset: сироти",
+      "required": "сиріт немає",
+      "value": "0",
+      "ok": true
+    },
+    {
+      "group": "integrity",
+      "name": "fact_truth_point.scenario_key → dim_scenario: сироти",
+      "required": "сиріт немає",
+      "value": "0",
+      "ok": true
+    },
+    {
+      "group": "integrity",
+      "name": "fact_truth_point.target_key → dim_target: сироти",
+      "required": "сиріт немає",
+      "value": "0",
+      "ok": true
+    },
+    {
+      "group": "integrity",
+      "name": "fact_prediction.model_key → dim_model: сироти",
+      "required": "сиріт немає",
+      "value": "0",
+      "ok": true
+    },
+    {
+      "group": "integrity",
+      "name": "fact_prediction.update_key → fact_track_update: сироти",
+      "required": "сиріт немає",
+      "value": "0",
+      "ok": true
+    },
+    {
+      "group": "integrity",
+      "name": "dim_scenario.scenario_id: дублі",
+      "required": "дублів немає",
+      "value": "0",
+      "ok": true
+    },
+    {
+      "group": "integrity",
+      "name": "dim_target(scenario_key, target_id): дублі",
+      "required": "дублів немає",
+      "value": "0",
+      "ok": true
+    },
+    {
+      "group": "integrity",
+      "name": "fact_track_update.threat_true: значення поза областю",
+      "required": "усі значення в [0, 1]",
+      "value": "0",
+      "ok": true
+    },
+    {
+      "group": "integrity",
+      "name": "fact_track_update.level_true: значення поза областю",
+      "required": "усі значення в {0, 1, 2, 3}",
+      "value": "0",
+      "ok": true
+    },
+    {
+      "group": "validation",
+      "name": "еталон Е1 / контроль К1 (запит 03): оновлення й середня загроза за класом, test",
+      "required": "ключі збігаються, лічильники точно, середні з допуском 1e-9",
+      "value": "збіг (7 рядків)",
+      "ok": true
+    },
+    {
+      "group": "validation",
+      "name": "еталон Е2 / контроль К2 (запит 05): оновлення кожного рівня за класом",
+      "required": "ключі збігаються, лічильники точно",
+      "value": "збіг (7 рядків)",
+      "ok": true
+    },
+    {
+      "group": "validation",
+      "name": "еталон Е3 / контроль К3 (запит 01): частка видимих точок істини за класом",
+      "required": "ключі збігаються, лічильники точно, частки з допуском 1e-9",
+      "value": "збіг (7 рядків)",
+      "ok": true
+    },
+    {
+      "group": "validation",
+      "name": "еталон Е4 / контроль К4 (запит 07): останнє cum_critical = критичних оновлень сценарію",
+      "required": "збіг для кожного сценарію розбиття test",
+      "value": "збіг (14 сценаріїв)",
+      "ok": true
+    },
+    {
+      "group": "validation",
+      "name": "еталон Е4 / контроль К4 (запит 07): сума n_updates по вікнах = оновлень сценарію",
+      "required": "збіг для кожного сценарію розбиття test",
+      "value": "збіг (14 сценаріїв)",
+      "ok": true
+    },
+    {
+      "group": "validation",
+      "name": "інваріант К5 (запит 08): delta = mean_threat − prev_mean_threat",
+      "required": "розбіжність не більша за 1e-09",
+      "value": "найбільша розбіжність 0 (642 вікон)",
+      "ok": true
+    },
+    {
+      "group": "performance",
+      "name": "час повного завантаження сховища (build_warehouse)",
+      "required": "інформаційно",
+      "value": "16.39 с",
+      "ok": true
+    },
+    {
+      "group": "performance",
+      "name": "обсяг сховища DuckDB проти Parquet",
+      "required": "інформаційно",
+      "value": "278.41 МБ проти 141.39 МБ (відношення 1.97)",
+      "ok": true
+    },
+    {
+      "group": "performance",
+      "name": "час запиту 01_rollup_visibility.sql (медіана 5 прогонів)",
+      "required": "інформаційно",
+      "value": "62.1 мс",
+      "ok": true
+    },
+    {
+      "group": "performance",
+      "name": "час запиту 02_drilldown_asset_threat.sql (медіана 5 прогонів)",
+      "required": "інформаційно",
+      "value": "57.5 мс",
+      "ok": true
+    },
+    {
+      "group": "performance",
+      "name": "час запиту 03_slice_test_split.sql (медіана 5 прогонів)",
+      "required": "інформаційно",
+      "value": "29.5 мс",
+      "ok": true
+    },
+    {
+      "group": "performance",
+      "name": "час запиту 04_dice_low_drones.sql (медіана 5 прогонів)",
+      "required": "інформаційно",
+      "value": "42.9 мс",
+      "ok": true
+    },
+    {
+      "group": "performance",
+      "name": "час запиту 05_pivot_levels.sql (медіана 5 прогонів)",
+      "required": "інформаційно",
+      "value": "39.6 мс",
+      "ok": true
+    },
+    {
+      "group": "performance",
+      "name": "час запиту 06_model_quality.sql (медіана 5 прогонів)",
+      "required": "інформаційно",
+      "value": "206.8 мс",
+      "ok": true
+    },
+    {
+      "group": "performance",
+      "name": "час запиту 07_cumulative_critical.sql (медіана 5 прогонів)",
+      "required": "інформаційно",
+      "value": "50.6 мс",
+      "ok": true
+    },
+    {
+      "group": "performance",
+      "name": "час запиту 08_prev_window_compare.sql (медіана 5 прогонів)",
+      "required": "інформаційно",
+      "value": "48.5 мс",
+      "ok": true
+    },
+    {
+      "group": "performance",
+      "name": "індекс по fact_track_update.target_key (660061 рядків, 20 ключів): вибірковий запит",
+      "required": "інформаційно",
+      "value": "без індексу 5.455 мс, з індексом 4.652 мс (відношення без/з: 1.17)",
+      "ok": true
+    }
+  ],
+  "perf": {
+    "load_seconds": 16.394161200034432,
+    "db_bytes": 278409216,
+    "raw_bytes": 141394969,
+    "query_seconds": {
+      "01_rollup_visibility.sql": 0.062074000015854836,
+      "02_drilldown_asset_threat.sql": 0.05754290008917451,
+      "03_slice_test_split.sql": 0.02946910005994141,
+      "04_dice_low_drones.sql": 0.04287919995840639,
+      "05_pivot_levels.sql": 0.03960330004338175,
+      "06_model_quality.sql": 0.2068223999813199,
+      "07_cumulative_critical.sql": 0.05058659997303039,
+      "08_prev_window_compare.sql": 0.04849549999926239
+    },
+    "index": {
+      "without_s": 0.005455049977172166,
+      "with_s": 0.004652149975299835,
+      "rows": 660061,
+      "keys": 20
+    }
+  }
+}

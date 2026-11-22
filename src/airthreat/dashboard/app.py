@@ -1,11 +1,16 @@
 """Інтерактивна панель над сховищем DuckDB (Streamlit).
 
 Запуск: python -m airthreat dashboard [--dataset full]; шлях до сховища береться зі змінної AIRTHREAT_DB.
+
+З'єднання зі сховищем (лише читання) і результати запитів кешуються: якщо сховище перебудувати (build-dw)
+чи дописати прогнози (train), поки панель працює, вона показуватиме старі дані; після цього перезапустіть панель.
 """
 
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import streamlit as st
@@ -22,6 +27,58 @@ DEFAULT_DB = "data/warehouse/full.duckdb"
 @st.cache_resource
 def _connection(db_path: str):
     return connect(db_path, read_only=True)
+
+
+@contextmanager
+def _cursor(db_path: str) -> Iterator:
+    cur = _connection(db_path).cursor()
+    try:
+        yield cur
+    finally:
+        cur.close()
+
+
+# Результати запитів кешуються за (шлях до сховища, параметр): запити 07 і 08 на повному наборі важкі.
+@st.cache_data
+def _kpis(db_path: str):
+    with _cursor(db_path) as con:
+        return kpis(con)
+
+
+@st.cache_data
+def _threat_by_class(db_path: str, split: str):
+    with _cursor(db_path) as con:
+        return threat_by_class(con, split)
+
+
+@st.cache_data
+def _level_pivot(db_path: str):
+    with _cursor(db_path) as con:
+        return level_pivot(con)
+
+
+@st.cache_data
+def _model_quality(db_path: str, split: str):
+    with _cursor(db_path) as con:
+        return model_quality(con, split)
+
+
+@st.cache_data
+def _scenarios(db_path: str):
+    with _cursor(db_path) as con:
+        return list_scenarios(con)
+
+
+@st.cache_data
+def _cumulative(db_path: str, scenario_id: int):
+    with _cursor(db_path) as con:
+        return cumulative_critical(con, scenario_id)
+
+
+@st.cache_data
+def _prev_window(db_path: str, scenario_id: int):
+    with _cursor(db_path) as con:
+        return prev_window_compare(con, scenario_id)
 
 
 def _model_summary(quality):
@@ -42,14 +99,13 @@ def main() -> None:
     if not Path(db_path).is_file():
         st.error(f"Немає сховища {db_path}. Спершу виконайте: python -m airthreat build-dw")
         st.stop()
-    con = _connection(db_path).cursor()
     st.caption(f"Сховище: {db_path}")
 
     tab_overview, tab_class, tab_levels, tab_quality, tab_cumulative = st.tabs(
         ["Огляд", "Загроза за класами", "Рівні загрози", "Якість моделей", "Наростальний підсумок"])
 
     with tab_overview:
-        k = kpis(con)
+        k = _kpis(db_path)
         cols = st.columns(4)
         for col, (label, key) in zip(cols, [("Сценарії", "scenarios"), ("Цілі", "targets"),
                                             ("Оновлення треків", "track_updates"), ("Прогнози", "predictions")]):
@@ -59,7 +115,7 @@ def main() -> None:
 
     with tab_class:
         split = st.radio("Розбиття", SPLITS, index=SPLITS.index("test"), horizontal=True, key="split_class")
-        df = threat_by_class(con, split)
+        df = _threat_by_class(db_path, split)
         if df.empty:
             st.info(f"Для розбиття {split} у сховищі немає оновлень")
         else:
@@ -68,11 +124,11 @@ def main() -> None:
 
     with tab_levels:
         st.caption("Кількість оновлень кожного рівня загрози за класами (усі розбиття)")
-        st.dataframe(level_pivot(con), hide_index=True, width="stretch")
+        st.dataframe(_level_pivot(db_path), hide_index=True, width="stretch")
 
     with tab_quality:
         split = st.radio("Розбиття", SPLITS, index=SPLITS.index("test"), horizontal=True, key="split_quality")
-        quality = model_quality(con, split)
+        quality = _model_quality(db_path, split)
         if quality.empty:
             st.info("Прогнозів у сховищі немає: спершу виконайте train")
         else:
@@ -87,16 +143,16 @@ def main() -> None:
                 st.dataframe(quality, hide_index=True, width="stretch")
 
     with tab_cumulative:
-        scenarios = list_scenarios(con)
+        scenarios = _scenarios(db_path)
         if not scenarios:
             st.info("У сховищі немає тестових сценаріїв")
         else:
             sid = st.selectbox("Сценарій (розбиття test)", scenarios)
-            cumulative = cumulative_critical(con, sid)
+            cumulative = _cumulative(db_path, sid)
             st.caption("Наростальна кількість критичних оновлень за 300-секундними вікнами")
             st.line_chart(cumulative, x="window_idx", y="cum_critical")
             st.caption("Середня істинна загроза вікна проти попереднього вікна")
-            st.dataframe(prev_window_compare(con, sid), hide_index=True, width="stretch")
+            st.dataframe(_prev_window(db_path, sid), hide_index=True, width="stretch")
 
 
 main()

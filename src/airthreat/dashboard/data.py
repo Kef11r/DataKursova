@@ -33,6 +33,7 @@ def threat_by_class(con: duckdb.DuckDBPyConnection, split: str) -> pd.DataFrame:
 
 
 def level_pivot(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
+    """Запит 05 (pivot): кількість оновлень кожного рівня загрози за класами, усі розбиття."""
     return run_query_file(con, "05_pivot_levels.sql")
 
 
@@ -55,6 +56,6 @@ def prev_window_compare(con: duckdb.DuckDBPyConnection, scenario_id: int) -> pd.
 
 
 def list_scenarios(con: duckdb.DuckDBPyConnection) -> list[int]:
-    """Сценарії, які охоплюють запити 07 і 08 (розбиття test), за зростанням."""
+    """Ідентифікатори сценаріїв розбиття test (їх охоплюють запити 07 і 08), за зростанням."""
     df = run_query_file(con, "07_cumulative_critical.sql")
     return sorted(int(i) for i in df["scenario_id"].unique())

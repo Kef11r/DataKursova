@@ -96,6 +96,39 @@ def test_dashboard_without_warehouse_names_build_dw(tmp_path, capsys):
     assert "спершу виконайте build-dw --dataset smoke" in capsys.readouterr().err
 
 
+def _dashboard_args(smoke_dw):
+    return ["dashboard", "--config-dir", str(CONFIG_DIR), "--dataset", "smoke", "--dw-dir", str(smoke_dw.parent)]
+
+
+def test_dashboard_propagates_streamlit_exit_code(smoke_dw, monkeypatch):
+    pytest.importorskip("streamlit")
+    import subprocess
+    from types import SimpleNamespace
+
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append((cmd, kwargs))
+        return SimpleNamespace(returncode=3)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert main(_dashboard_args(smoke_dw)) == 3
+    cmd, kwargs = calls[0]
+    assert cmd[1:4] == ["-m", "streamlit", "run"] and cmd[4].endswith("app.py")
+    assert kwargs["env"]["AIRTHREAT_DB"] == str(smoke_dw)
+
+
+def test_dashboard_ctrl_c_exits_cleanly(smoke_dw, monkeypatch):
+    pytest.importorskip("streamlit")
+    import subprocess
+
+    def interrupted(cmd, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(subprocess, "run", interrupted)
+    assert main(_dashboard_args(smoke_dw)) == 0
+
+
 def test_dw_check_writes_report_and_exits_zero(smoke_raw, smoke_dw, tmp_path, capsys):
     args = ["dw-check", "--config-dir", str(CONFIG_DIR), "--dataset", "smoke", "--raw-dir", str(smoke_raw.parent),
             "--dw-dir", str(smoke_dw.parent), "--reports-dir", str(tmp_path / "rep"), "--repeats", "1"]

@@ -49,40 +49,62 @@ def test_model_quality_empty_before_train(smoke_dw_copy):
         c.close()
 
 
-def test_app_runs_without_exception(smoke_dw, monkeypatch):
+def _run_app(db, monkeypatch):
     pytest.importorskip("streamlit")
     from streamlit.testing.v1 import AppTest
 
-    monkeypatch.setenv("AIRTHREAT_DB", str(smoke_dw))
-    at = AppTest.from_file(str(APP), default_timeout=60).run()
+    monkeypatch.setenv("AIRTHREAT_DB", str(db))
+    return AppTest.from_file(str(APP), default_timeout=60).run()
+
+
+def _shown(n: int) -> str:
+    return f"{n:,}".replace(",", " ")
+
+
+def test_app_runs_without_exception(smoke_dw, monkeypatch):
+    c = connect(smoke_dw, read_only=True)
+    try:
+        k = kpis(c)
+    finally:
+        c.close()
+    at = _run_app(smoke_dw, monkeypatch)
     assert not at.exception
+    assert [t.label for t in at.tabs] == [
+        "Огляд", "Загроза за класами", "Рівні загрози", "Якість моделей", "Наростальний підсумок"]
+    assert [(m.label, m.value) for m in at.metric] == [
+        ("Сценарії", _shown(k["scenarios"])), ("Цілі", _shown(k["targets"])),
+        ("Оновлення треків", _shown(k["track_updates"])), ("Прогнози", _shown(k["predictions"]))]
+    assert k["predictions"] == 0  # до train: підказки про train в оглядові й у вкладці якості моделей
+    assert sum("спершу виконайте train" in i.value for i in at.info) == 2
+    assert len(at.radio) == 2 and len(at.selectbox) == 1  # розбиття (класи, якість) і сценарій
+    assert len(at.dataframe) == 3  # клас, рівні, порівняння з попереднім вікном; без таблиць якості
 
 
 def test_app_shows_model_quality_with_predictions(smoke_dw_copy, monkeypatch):
-    pytest.importorskip("streamlit")
-    from streamlit.testing.v1 import AppTest
-
     c = connect(smoke_dw_copy, read_only=False)
     try:
         key = register_model(c, "demo", "Демо", "test", 0, 0)
         keys = [r[0] for r in c.execute("SELECT update_key FROM fact_track_update ORDER BY update_key").fetchall()]
         write_predictions(c, key, keys, [0.5] * len(keys), [1] * len(keys))
+        n_pred = kpis(c)["predictions"]
     finally:
         c.close()
-    monkeypatch.setenv("AIRTHREAT_DB", str(smoke_dw_copy))
-    at = AppTest.from_file(str(APP), default_timeout=60).run()
+    at = _run_app(smoke_dw_copy, monkeypatch)
     assert not at.exception
-    assert not any("Прогнозів у сховищі немає" in i.value for i in at.info)
+    assert len(at.tabs) == 5
+    assert not any("спершу виконайте train" in i.value for i in at.info)
+    assert dict((m.label, m.value) for m in at.metric)["Прогнози"] == _shown(n_pred)
+    assert len(at.dataframe) == 5  # + зведення за моделлю й таблиця «за моделлю й класом»
+    summary = at.dataframe[2].value
+    assert list(summary["model"]) == ["demo"] and list(summary.columns) == ["model", "n_updates", "mae", "level_accuracy"]
+    assert len(at.expander) == 1
 
 
 def test_app_reports_missing_database(tmp_path, monkeypatch):
-    pytest.importorskip("streamlit")
-    from streamlit.testing.v1 import AppTest
-
-    monkeypatch.setenv("AIRTHREAT_DB", str(tmp_path / "немає.duckdb"))
-    at = AppTest.from_file(str(APP), default_timeout=60).run()
+    at = _run_app(tmp_path / "немає.duckdb", monkeypatch)
     assert not at.exception
-    assert any("build-dw" in e.value for e in at.error)
+    assert len(at.error) == 1 and "build-dw" in at.error[0].value
+    assert len(at.tabs) == 0 and len(at.metric) == 0 and len(at.dataframe) == 0
 
 
 def test_cli_dashboard_hint_when_streamlit_missing(monkeypatch, capsys):

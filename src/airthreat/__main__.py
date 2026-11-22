@@ -105,7 +105,9 @@ def _streamlit_missing_hint() -> str | None:
     return None
 
 
-def cmd_dashboard(args: argparse.Namespace, cfg: Config) -> None:
+def cmd_dashboard(args: argparse.Namespace, cfg: Config) -> int:
+    """Запускає Streamlit і повертає його код завершення (ненульовий, якщо сервер не стартував, наприклад зайнятий
+    порт). Ctrl+C — штатна зупинка панелі: код 0."""
     import os
     import subprocess
 
@@ -113,8 +115,11 @@ def cmd_dashboard(args: argparse.Namespace, cfg: Config) -> None:
     if not p["db"].is_file():
         raise FileNotFoundError(p["db"])  # main() друкує підказку про build-dw
     app_path = Path(__file__).parent / "dashboard" / "app.py"
-    subprocess.run([sys.executable, "-m", "streamlit", "run", str(app_path)],
-                   env={**os.environ, "AIRTHREAT_DB": str(p["db"])}, check=False)
+    try:
+        return subprocess.run([sys.executable, "-m", "streamlit", "run", str(app_path)],
+                              env={**os.environ, "AIRTHREAT_DB": str(p["db"])}, check=False).returncode
+    except KeyboardInterrupt:
+        return 0
 
 
 def cmd_run_all(args: argparse.Namespace, cfg: Config) -> None:
@@ -221,14 +226,14 @@ def main(argv: list[str] | None = None) -> int:
             print(hint, file=sys.stderr)
             return 1
     try:
-        COMMANDS[args.command](args, cfg)
+        code = COMMANDS[args.command](args, cfg)
     except (FileNotFoundError, duckdb.IOException):
         hint = _missing_step(args)  # лише помилки «немає виходу попереднього кроку»; решту не ковтаємо
         if hint is None:
             raise
         print(hint, file=sys.stderr)
         return 1
-    return 0
+    return code or 0
 
 
 if __name__ == "__main__":
